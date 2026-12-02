@@ -75,6 +75,34 @@ Deno.serve(async req => {
     }
     const { upserts, unmapped } = mapPuchoPrices(parsed);
 
+    // Resolve canonical_name slugs (e.g. "apple") to food_items.id UUIDs.
+    const slugs = [...new Set(upserts.map(u => u.foodItemId))];
+    const { data: foodRows, error: foodLookupError } = await service
+      .from('food_items')
+      .select('id, canonical_name')
+      .in('canonical_name', slugs);
+    if (foodLookupError) {
+      throw new HttpError(500, foodLookupError.message, 'food_item_lookup_failed');
+    }
+
+    const idBySlug = new Map<string, string>();
+    for (const food of foodRows ?? []) {
+      if (food.id && food.canonical_name) {
+        idBySlug.set(food.canonical_name, food.id);
+      }
+    }
+
+    const resolvedUpserts: LahorePriceUpsert[] = [];
+    const missingFromCatalogue: string[] = [];
+    for (const upsert of upserts) {
+      const uuid = idBySlug.get(upsert.foodItemId);
+      if (uuid) {
+        resolvedUpserts.push({ ...upsert, foodItemId: uuid });
+      } else {
+        missingFromCatalogue.push(upsert.foodItemId);
+      }
+    }
+
     // Last week's prices (per-kg equivalent) for the 50% check.
     const { data: lastWeek, error: lastWeekError } = await service
       .from('food_prices')
@@ -94,7 +122,7 @@ Deno.serve(async req => {
 
     const accepted: LahorePriceUpsert[] = [];
     const held: Array<{ foodItemId: string; reason: string }> = [];
-    for (const upsert of upserts) {
+    for (const upsert of resolvedUpserts) {
       const check = validateFetchedPrice(upsert.pricePerKg, lastWeekPerKg.get(upsert.foodItemId) ?? null);
       if (!check.ok) {
         held.push({ foodItemId: upsert.foodItemId, reason: check.reason });
@@ -140,6 +168,7 @@ Deno.serve(async req => {
       inserted,
       held,
       unmapped,
+      missingFromCatalogue,
       keptLastWeek: held.length > 0,
     });
   } catch (error) {

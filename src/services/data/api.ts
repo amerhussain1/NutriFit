@@ -199,7 +199,7 @@ function mapPlan(row: Record<string, any>): MealPlan {
       activityLevel: row.goal_snapshot?.activityLevel ?? 'moderate',
     },
     budgetSnapshot: {
-      budgetPeriod: row.budget_snapshot?.budgetPeriod ?? 'daily',
+      budgetPeriod: 'weekly',
       amount: row.budget_snapshot?.amount ?? 0,
       currencyCode: row.currency_code ?? 'PKR',
       countryCode: 'PK',
@@ -513,7 +513,9 @@ export async function fetchSnapshot(userId: string): Promise<AppStateSnapshot> {
 
   const budget: UserBudget | null = budgetRes.data
     ? {
-        budgetPeriod: budgetRes.data.budget_period,
+        // Weekly-only: the migration converts stored daily/monthly
+        // amounts to weekly, so the stored period is always weekly.
+        budgetPeriod: 'weekly',
         amount: Number(budgetRes.data.amount ?? 0),
         currencyCode: budgetRes.data.currency_code,
         countryCode: budgetRes.data.country_code,

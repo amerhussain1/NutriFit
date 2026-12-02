@@ -1,4 +1,4 @@
-import { dailyBudgetAmount, clamp, isPriceStale, nutritionForQuantity, round1 } from './nutrition.ts';
+import { dailyBudgetAmount, minimumWeeklyBudget, clamp, isPriceStale, nutritionForQuantity, round1 } from './nutrition.ts';
 import { dishCost } from './recipes.ts';
 import type {
   AiSelection,
@@ -397,6 +397,14 @@ export function generatePlanDraft(params: GenerateDraftParams): {
   });
 
   const warnings: string[] = [];
+  const { minimum, pricesUnavailable } = minimumWeeklyBudget({ foods: usable, targets });
+  if (pricesUnavailable) {
+    warnings.push('No priced foods are available to check the budget against. Costs are estimates, not live market prices.');
+  } else if (minimum !== null && budget.amount < minimum) {
+    warnings.push(
+      `The weekly budget is below the minimum realistic weekly cost of ${budget.currencyCode} ${minimum} for this plan. Some days may exceed the budget even after portion scaling.`,
+    );
+  }
   if (dailyBudget > 0) {
     const overDays = days.filter(day => day.estimatedCost > dailyBudget + 0.5);
     if (overDays.length > 0) {

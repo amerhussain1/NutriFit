@@ -197,8 +197,8 @@ export function generateLocalPlan(input: PlanGenerationInput): MealPlan {
   });
 
   const start = startDate ? new Date(startDate) : new Date();
-  const dailyBudget =
-    budget.budgetPeriod === 'monthly' ? budget.amount / 30 : budget.amount;
+  // Weekly-only budget: the daily allowance is the weekly amount / 7.
+  const dailyBudget = Math.max(0, budget.amount) / 7;
 
   const days: MealPlanDay[] = Array.from({ length: 7 }).map((_, dayIndex) => {
     const items: MealPlanItem[] = [];

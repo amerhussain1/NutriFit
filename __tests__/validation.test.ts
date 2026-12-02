@@ -123,13 +123,13 @@ describe('form validation', () => {
 
   it('validates budgets and coerces the amount', () => {
     const parsed = budgetSchema.parse({
-      budgetPeriod: 'monthly',
-      amount: '30000',
+      budgetPeriod: 'weekly',
+      amount: '3500',
       currencyCode: 'PKR',
       countryCode: 'PK',
       city: 'Karachi',
     });
-    expect(parsed.amount).toBe(30000);
+    expect(parsed.amount).toBe(3500);
     expect(() =>
       budgetSchema.parse({
         budgetPeriod: 'daily',

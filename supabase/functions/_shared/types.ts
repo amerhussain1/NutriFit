@@ -46,7 +46,7 @@ export interface UserPreferences {
 }
 
 export interface UserBudget {
-  budgetPeriod: 'daily' | 'monthly';
+  budgetPeriod: 'weekly';
   amount: number;
   currencyCode: CurrencyCode;
   countryCode: CountryCode;

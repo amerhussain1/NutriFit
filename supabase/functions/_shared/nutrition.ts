@@ -1,3 +1,4 @@
+import { dishCost } from './recipes.ts';
 import type {
   ActivityLevel,
   DailyTargets,
@@ -158,9 +159,60 @@ export function foodCost(food: FoodItem, grams: number): number {
   return round1((grams / 1000) * food.pricePerKg);
 }
 
-export function dailyBudgetAmount(budget: UserBudget, daysInMonth = 30): number {
-  const amount = Math.max(0, budget.amount);
-  return budget.budgetPeriod === 'monthly' ? amount / daysInMonth : amount;
+/** The budget is weekly only: the plan is a 7-day plan. */
+export function weeklyBudgetAmount(budget: UserBudget): number {
+  return Math.max(0, budget.amount);
+}
+
+/** Daily allowance derived from the weekly budget: weekly / 7. */
+export function dailyBudgetAmount(budget: UserBudget): number {
+  return weeklyBudgetAmount(budget) / 7;
+}
+
+/**
+ * Minimum realistic weekly budget, computed from current catalogue
+ * prices — never a hardcoded number. Mirrors src/utils/budget.ts:
+ * cheapest cost per kcal and per gram of protein (dish costs come
+ * from ingredients via dishCost), daily minimum is the larger of
+ * the two, times 7 days, rounded up to the next Rs 10.
+ */
+export function minimumWeeklyBudget(params: {
+  foods: FoodItem[];
+  targets: DailyTargets;
+}): { minimum: number | null; pricesUnavailable: boolean } {
+  const { foods, targets } = params;
+  if (!targets || targets.calories <= 0 || targets.protein <= 0) {
+    return { minimum: null, pricesUnavailable: true };
+  }
+  let cheapestPerKcal = Number.POSITIVE_INFINITY;
+  let cheapestPerProteinGram = Number.POSITIVE_INFINITY;
+  for (const food of foods) {
+    if (food.caloriesPer100g <= 0) {
+      continue;
+    }
+    const { cost, unavailable } = dishCost(food, 1000, foods);
+    if (unavailable || cost <= 0) {
+      continue;
+    }
+    cheapestPerKcal = Math.min(cheapestPerKcal, cost / (food.caloriesPer100g * 10));
+    if (food.proteinPer100g > 0) {
+      cheapestPerProteinGram = Math.min(
+        cheapestPerProteinGram,
+        cost / (food.proteinPer100g * 10),
+      );
+    }
+  }
+  if (!Number.isFinite(cheapestPerKcal) || !Number.isFinite(cheapestPerProteinGram)) {
+    return { minimum: null, pricesUnavailable: true };
+  }
+  const dailyMinimum = Math.max(
+    cheapestPerKcal * targets.calories,
+    cheapestPerProteinGram * targets.protein,
+  );
+  if (!Number.isFinite(dailyMinimum) || dailyMinimum <= 0) {
+    return { minimum: null, pricesUnavailable: true };
+  }
+  return { minimum: Math.ceil((dailyMinimum * 7) / 10) * 10, pricesUnavailable: false };
 }
 
 export function bmi(weightKg: number, heightCm: number): number {

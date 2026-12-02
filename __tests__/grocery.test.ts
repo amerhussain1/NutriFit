@@ -79,7 +79,7 @@ const preferences: UserPreferences = {
 };
 
 const budget: UserBudget = {
-  budgetPeriod: 'daily',
+  budgetPeriod: 'weekly',
   amount: 5000,
   currencyCode: 'PKR',
   countryCode: 'PK',

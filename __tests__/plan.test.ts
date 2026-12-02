@@ -48,7 +48,7 @@ const preferences: UserPreferences = {
 };
 
 const budget: UserBudget = {
-  budgetPeriod: 'daily',
+  budgetPeriod: 'weekly',
   amount: 5000,
   currencyCode: 'PKR',
   countryCode: 'PK',
@@ -123,7 +123,7 @@ describe('local plan generation', () => {
     expect(usedIds.has('boiled-egg')).toBe(false);
   });
 
-  it('scales portions down for a lower daily budget', () => {
+  it('scales portions down for a lower weekly budget', () => {
     const baseline = generateLocalPlan(input);
     const plan = generateLocalPlan({
       ...input,

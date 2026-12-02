@@ -9,7 +9,7 @@ export type GoalMode = 'standard' | 'lean_gain' | 'recomp';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
 export type DietType = 'all' | 'vegetarian' | 'non_vegetarian' | 'eggetarian' | 'vegan';
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
-export type BudgetPeriod = 'daily' | 'monthly';
+export type BudgetPeriod = 'weekly';
 
 export interface Profile {
   id: string;

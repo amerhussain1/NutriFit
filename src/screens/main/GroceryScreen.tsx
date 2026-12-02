@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +17,7 @@ import {
 import { formatMoney } from '../../utils/format';
 import { groceryTotals } from '../../utils/plan';
 import { useAppTheme } from '../../theme';
+import type { GroceryItem } from '../../types';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Grocery'>;
@@ -28,6 +29,9 @@ export default function GroceryScreen({ navigation }: Props) {
   const { plan, foods, groceryList, busy } = useAppSelector(state => state.data);
   const session = useAppSelector(state => state.auth.session);
   const userId = session?.user.id ?? 'demo-user';
+  // Which dish headings are expanded. Collapsed by default: tap a dish
+  // to show its ingredients, tap again to hide them.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const build = async () => {
     if (!plan || busy) {
@@ -36,7 +40,7 @@ export default function GroceryScreen({ navigation }: Props) {
     await dispatch(createGroceryList({ userId, plan, foods }));
   };
 
-  const togglePurchased = (item: NonNullable<typeof groceryList>['items'][number]) => {
+  const togglePurchased = (item: GroceryItem) => {
     if (!groceryList || busy) {
       return;
     }
@@ -53,10 +57,95 @@ export default function GroceryScreen({ navigation }: Props) {
   const formatQuantity = (grams: number): string =>
     grams >= 1000 ? `${Math.round((grams / 1000) * 10) / 10} kg` : `${grams} g`;
 
-  const purchased = groceryList?.items.filter(item => item.purchased).length ?? 0;
-  const total = groceryList?.items.length ?? 0;
-  const { estimate, purchasedTotal, remainingTotal } = groceryTotals(groceryList?.items ?? []);
-  const stale = groceryList?.items.some(item => item.priceStale) ?? false;
+  const items = groceryList?.items ?? [];
+  const parents = items.filter(item => item.isDishParent);
+  const standalone = items.filter(item => !item.isDishParent && !item.parentDishId);
+  const childrenOf = (parent: GroceryItem) =>
+    items.filter(item => item.parentDishId === parent.foodItemId);
+  // A dish heading counts as ticked when every ingredient below it is
+  // ticked — even if the ingredients were ticked one by one. Its stored
+  // purchased flag alone is not enough: ticking children individually
+  // does not flip the parent row in the database.
+  const parentTicked = (parent: GroceryItem, children: GroceryItem[]): boolean =>
+    children.length > 0 ? children.every(child => child.purchased) : parent.purchased;
+  const toggleParentPurchased = (parent: GroceryItem, children: GroceryItem[]) => {
+    if (!groceryList || busy) {
+      return;
+    }
+    // Ticking the heading ticks/unticks all its ingredients (the API
+    // updates the parent row and every child row in Supabase too).
+    dispatch(
+      markGroceryPurchased({
+        userId,
+        list: groceryList,
+        itemId: parent.id,
+        purchased: !parentTicked(parent, children),
+      }),
+    );
+  };
+
+  // Progress and totals count buyable rows only (ingredients and
+  // standalone foods). Dish headings carry no price and are not counted.
+  const leafItems = items.filter(item => !item.isDishParent);
+  const purchased = leafItems.filter(item => item.purchased).length;
+  const total = leafItems.length;
+  const { estimate, purchasedTotal, remainingTotal } = groceryTotals(items);
+  const stale = items.some(item => item.priceStale);
+
+  const renderCheck = (checked: boolean) => (
+    <View
+      style={[
+        styles.check,
+        {
+          backgroundColor: checked ? theme.colors.success : 'transparent',
+          borderColor: checked ? theme.colors.success : theme.colors.borderStrong,
+        },
+      ]}
+    >
+      {checked ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
+    </View>
+  );
+
+  const renderLeafRow = (item: GroceryItem, indented: boolean) => (
+    <Card
+      key={item.id}
+      style={StyleSheet.flatten([styles.item, indented ? styles.childItem : undefined])}
+      onPress={() => togglePurchased(item)}
+    >
+      <View style={styles.itemRow}>
+        {renderCheck(item.purchased)}
+        <View style={styles.itemBody}>
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.itemName,
+              {
+                color: theme.colors.text,
+                textDecorationLine: item.purchased ? 'line-through' : 'none',
+              },
+            ]}
+          >
+            {item.name}
+          </Text>
+          <Text style={[styles.itemMeta, { color: theme.colors.textMuted }]}>
+            {formatQuantity(item.quantityGrams)}
+            {item.costUnavailable
+              ? ` · ${t('grocery.priceUnavailable')}`
+              : ` · ${formatMoney(item.estimatedCost, plan?.currencyCode ?? 'PKR')}`}
+          </Text>
+        </View>
+        <View style={styles.itemAction}>
+          <Button
+            title={item.purchased ? t('grocery.purchased') : t('grocery.pending')}
+            size="sm"
+            variant={item.purchased ? 'secondary' : 'ghost'}
+            fullWidth={false}
+            onPress={() => togglePurchased(item)}
+          />
+        </View>
+      </View>
+    </Card>
+  );
 
   return (
     <Screen scroll>
@@ -112,61 +201,73 @@ export default function GroceryScreen({ navigation }: Props) {
             <Button title={t('grocery.generate')} size="sm" variant="ghost" fullWidth={false} onPress={build} loading={busy} />
           </View>
 
-          {groceryList.items.map(item => (
-            <Card key={item.id} style={StyleSheet.flatten([styles.item, item.parentDishId ? styles.childItem : undefined])} onPress={() => togglePurchased(item)}>
-              <View style={styles.itemRow}>
-                <View
-                  style={[
-                    styles.check,
-                    {
-                      backgroundColor: item.purchased ? theme.colors.success : 'transparent',
-                      borderColor: item.purchased ? theme.colors.success : theme.colors.borderStrong,
-                    },
-                  ]}
+          {parents.map(parent => {
+            const children = childrenOf(parent);
+            const ticked = parentTicked(parent, children);
+            const isOpen = Boolean(expanded[parent.id]);
+            const ingredientsTotal = children
+              .filter(child => !child.costUnavailable)
+              .reduce((sum, child) => sum + child.estimatedCost, 0);
+            return (
+              <View key={parent.id}>
+                <Card
+                  style={styles.item}
+                  onPress={children.length > 0 ? () => setExpanded(current => ({ ...current, [parent.id]: !current[parent.id] })) : undefined}
                 >
-                  {item.purchased ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
-                </View>
-                <View style={styles.itemBody}>
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.itemName,
-                      {
-                        color: theme.colors.text,
-                        textDecorationLine: item.purchased ? 'line-through' : 'none',
-                      },
-                    ]}
-                  >
-                    {item.name}
-                  </Text>
-                  <Text style={[styles.itemMeta, { color: theme.colors.textMuted }]}>
-                    {item.isDishParent ? (
-                      <>
-                        {t('grocery.dish')} · {formatQuantity(item.quantityGrams)}
-                        {item.costUnavailable ? ` · ${t('grocery.priceUnavailable')}` : ''}
-                      </>
-                    ) : (
-                      <>
-                        {formatQuantity(item.quantityGrams)}
-                        {item.costUnavailable
-                          ? ` · ${t('grocery.priceUnavailable')}`
-                          : ` · ${formatMoney(item.estimatedCost, plan.currencyCode)}`}
-                      </>
-                    )}
-                  </Text>
-                </View>
-                <View style={styles.itemAction}>
-                  <Button
-                    title={item.purchased ? t('grocery.purchased') : t('grocery.pending')}
-                    size="sm"
-                    variant={item.purchased ? 'secondary' : 'ghost'}
-                    fullWidth={false}
-                    onPress={() => togglePurchased(item)}
-                  />
-                </View>
+                  <View style={styles.itemRow}>
+                    <Pressable
+                      onPress={() => toggleParentPurchased(parent, children)}
+                      hitSlop={8}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: ticked }}
+                    >
+                      {renderCheck(ticked)}
+                    </Pressable>
+                    <View style={styles.itemBody}>
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.itemName,
+                          {
+                            color: theme.colors.text,
+                            textDecorationLine: ticked ? 'line-through' : 'none',
+                          },
+                        ]}
+                      >
+                        {parent.name}
+                      </Text>
+                      <Text style={[styles.itemMeta, { color: theme.colors.textMuted }]}>
+                        {t('grocery.dish')} · {formatQuantity(parent.quantityGrams)}
+                        {children.length > 0
+                          ? ` · ${t('grocery.ingredientsTotal', { amount: formatMoney(ingredientsTotal, plan.currencyCode) })}`
+                          : ''}
+                        {parent.costUnavailable ? ` · ${t('grocery.priceUnavailable')}` : ''}
+                      </Text>
+                    </View>
+                    {children.length > 0 ? (
+                      <Ionicons
+                        name={isOpen ? 'chevron-up' : 'chevron-down'}
+                        size={18}
+                        color={theme.colors.textMuted}
+                      />
+                    ) : null}
+                    <View style={styles.itemAction}>
+                      <Button
+                        title={ticked ? t('grocery.purchased') : t('grocery.pending')}
+                        size="sm"
+                        variant={ticked ? 'secondary' : 'ghost'}
+                        fullWidth={false}
+                        onPress={() => toggleParentPurchased(parent, children)}
+                      />
+                    </View>
+                  </View>
+                </Card>
+                {isOpen ? children.map(child => renderLeafRow(child, true)) : null}
               </View>
-            </Card>
-          ))}
+            );
+          })}
+
+          {standalone.map(item => renderLeafRow(item, false))}
           {stale ? (
             <Text style={[styles.disclaimer, { color: theme.colors.textMuted }]}>{t('budget.staleWarning')}</Text>
           ) : null}
@@ -209,7 +310,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   itemBody: { flex: 1, flexShrink: 1, minWidth: 0, marginRight: 8 },
-  itemAction: { flexShrink: 0 },
+  itemAction: { flexShrink: 0, marginLeft: 6 },
   itemName: { fontSize: 13, fontWeight: '700' },
   itemMeta: { fontSize: 10, marginTop: 2 },
   disclaimer: { fontSize: 10, lineHeight: 15, marginTop: 12 },

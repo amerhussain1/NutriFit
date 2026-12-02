@@ -102,7 +102,7 @@ export default function HomeScreen() {
     return plan.days.find(day => day.planDate === toDateKey()) ?? null;
   }, [plan]);
 
-  const dailyBudget = budget ? (budget.budgetPeriod === 'monthly' ? budget.amount / 30 : budget.amount) : 0;
+  const dailyBudget = budget ? Math.max(0, budget.amount) / 7 : 0;
   const completedMeals = todayPlan ? todayPlan.items.filter(item => item.completionStatus).length : 0;
   const totalMeals = todayPlan ? todayPlan.items.length : 0;
 

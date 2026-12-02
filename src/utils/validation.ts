@@ -119,7 +119,7 @@ export const preferencesSchema = z.object({
 });
 
 export const budgetSchema = z.object({
-  budgetPeriod: z.enum(['daily', 'monthly']),
+  budgetPeriod: z.enum(['weekly']),
   amount: positiveNumberFromString('invalidNumber', 'budgetRange'),
   currencyCode: z.enum(['PKR']),
   countryCode: z.enum(['PK']),

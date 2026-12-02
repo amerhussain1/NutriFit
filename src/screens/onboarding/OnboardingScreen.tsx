@@ -36,6 +36,7 @@ import type {
   ActivityLevel,
   CountryCode,
   DietType,
+  FoodItem,
   GoalMode,
   GoalType,
   Language,
@@ -77,7 +78,10 @@ import {
   targetWeightToKg,
   targetWeightUnitLabel,
 } from '../../utils/measurements';
-import { titleCase } from '../../utils/format';
+import { formatMoney, titleCase } from '../../utils/format';
+import { getSeedFoods } from '../../constants/foodSeed';
+import { checkWeeklyBudget, minimumWeeklyBudget } from '../../utils/budget';
+import { isFoodAllowed } from '../../utils/plan';
 import { useAppTheme } from '../../theme';
 
 const { width, height } = Dimensions.get('window');
@@ -163,8 +167,12 @@ export default function OnboardingScreen() {
   const [disliked, setDisliked] = useState<string[]>([]);
   const [preferred, setPreferred] = useState<string[]>([]);
   const [cooking, setCooking] = useState<string[]>([]);
-  const [budgetPeriod, setBudgetPeriod] = useState<'daily' | 'monthly'>('daily');
-  const [budgetAmount, setBudgetAmount] = useState('800');
+  // Weekly-only budget: the plan is a 7-day plan, so the user enters
+  // one weekly amount. The default (Rs 3,500/week) is above the
+  // computed minimum for a typical adult target.
+  const [budgetAmount, setBudgetAmount] = useState('3500');
+  const [budgetFoods, setBudgetFoods] = useState<FoodItem[] | null>(null);
+  const [budgetMinimumMessage, setBudgetMinimumMessage] = useState<string | null>(null);
 
   const totalSteps = 5;
   const currencyCode = CURRENCY_BY_COUNTRY[personal.countryCode];
@@ -331,25 +339,55 @@ export default function OnboardingScreen() {
       : { form: parsed.error.issues[0]?.message ?? 'errors.unknown' };
   };
 
+  // Catalogue used for the minimum-budget check: live prices when
+  // Supabase is configured, otherwise the seed catalogue. Filtered by
+  // the user's diet/allergy/dislike settings, like the planner.
+  // (A plain function, not a hook: it is only called from validation,
+  // after every memo below has been initialised.)
+  const getBudgetCatalogue = () => {
+    const catalogue = budgetFoods ?? getSeedFoods('PK', personal.city);
+    return catalogue.filter(food => isFoodAllowed(food, preferences));
+  };
+
   const validateBudget = () => {
     const parsed = budgetSchema.safeParse({
-      budgetPeriod,
+      budgetPeriod: 'weekly',
       amount: budgetAmount,
       currencyCode,
       countryCode: personal.countryCode,
       city: personal.city,
     });
-    if (parsed.success) {
-      return {};
+    if (!parsed.success) {
+      const next: Record<string, string> = {};
+      parsed.error.issues.forEach(issue => {
+        const key = String(issue.path[0] ?? 'form');
+        if (!next[key]) {
+          next[key] = issue.message;
+        }
+      });
+      return next;
     }
-    const next: Record<string, string> = {};
-    parsed.error.issues.forEach(issue => {
-      const key = String(issue.path[0] ?? 'form');
-      if (!next[key]) {
-        next[key] = issue.message;
-      }
+    // Minimum check, before the user can continue: a weekly amount
+    // below the cheapest realistic weekly cost (computed from current
+    // prices and the user's calorie/protein targets) is blocked, and
+    // missing prices block too instead of letting a low budget through.
+    const check = checkWeeklyBudget({
+      amount: Number(budgetAmount) || 0,
+      foods: getBudgetCatalogue(),
+      targets,
     });
-    return next;
+    if (check.pricesUnavailable) {
+      setBudgetMinimumMessage(t('budget.pricesUnavailable'));
+      return { amount: 'pricesUnavailable' };
+    }
+    if (!check.ok && check.minimum !== null) {
+      setBudgetMinimumMessage(
+        t('budget.belowMinimum', { amount: formatMoney(check.minimum, currencyCode) }),
+      );
+      return { amount: 'belowMinimum' };
+    }
+    setBudgetMinimumMessage(null);
+    return {};
   };
 
   const next = () => {
@@ -455,16 +493,27 @@ export default function OnboardingScreen() {
 
   const budget: UserBudget = useMemo(
     () => ({
-      budgetPeriod,
+      budgetPeriod: 'weekly' as const,
       amount: Number(budgetAmount) || 0,
       currencyCode,
       countryCode: personal.countryCode,
       city: personal.city,
     }),
-    [budgetPeriod, budgetAmount, currencyCode, personal.countryCode, personal.city],
+    [budgetAmount, currencyCode, personal.countryCode, personal.city],
   );
 
   const targets = useMemo(() => calculateDailyTargets(profile, goal), [profile, goal]);
+
+  // Minimum weekly budget shown under the amount field, from current
+  // prices and the user's targets. Null when prices are unavailable.
+  const budgetCatalogue = useMemo(() => {
+    const catalogue = budgetFoods ?? getSeedFoods('PK', personal.city);
+    return catalogue.filter(food => isFoodAllowed(food, preferences));
+  }, [budgetFoods, personal.city, preferences]);
+  const budgetMinimum = useMemo(() => {
+    const { minimum, pricesUnavailable } = minimumWeeklyBudget({ foods: budgetCatalogue, targets });
+    return pricesUnavailable ? null : minimum;
+  }, [budgetCatalogue, targets]);
   const calorieInfo = useMemo(() => safeCalorieTarget({ profile, goal }), [profile, goal]);
 
   const finish = async () => {
@@ -512,6 +561,27 @@ export default function OnboardingScreen() {
   // Only force the goal away from weight loss when the measurements are
   // actually valid and underweight. With a missing/invalid height the BMI
   // is 0, which used to silently flip every new user to Maintain.
+  useEffect(() => {
+    if (step !== 3) {
+      return;
+    }
+    let cancelled = false;
+    fetchFoods(profile)
+      .then(foods => {
+        if (!cancelled) {
+          setBudgetFoods(foods);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBudgetFoods(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, profile]);
+
   const measurementsValid =
     Number.isFinite(canonicalHeight) &&
     Number.isFinite(canonicalWeight) &&
@@ -898,23 +968,29 @@ export default function OnboardingScreen() {
         <View style={styles.section}>
           <Text style={[styles.title, { color: theme.colors.text }]}>{t('onboarding.budgetTitle')}</Text>
           <Text style={[styles.body, { color: theme.colors.textMuted }]}>{t('onboarding.budgetBody')}</Text>
-          <View style={styles.chipRow}>
-            {(['daily', 'monthly'] as const).map(period => (
-              <Chip
-                key={period}
-                label={t(`onboarding.${period}`)}
-                selected={budgetPeriod === period}
-                onPress={() => setBudgetPeriod(period)}
-              />
-            ))}
-          </View>
+          <Text style={[styles.fieldLabel, { color: theme.colors.textMuted }]}>
+            {t('onboarding.weekly')} · {currencyCode}
+          </Text>
           <Input
             label={`${t('onboarding.budgetAmount')} (${currencyCode})`}
             keyboardType="decimal-pad"
             value={budgetAmount}
-            onChangeText={setBudgetAmount}
-            error={errorText('amount')}
+            onChangeText={value => {
+              setBudgetAmount(value);
+              setBudgetMinimumMessage(null);
+              setErrors(current => {
+                const nextErrors = { ...current };
+                delete nextErrors.amount;
+                return nextErrors;
+              });
+            }}
+            error={budgetMinimumMessage ?? errorText('amount')}
           />
+          {budgetMinimum !== null ? (
+            <Text style={[styles.helper, { color: theme.colors.textMuted }]}>
+              {t('budget.belowMinimum', { amount: formatMoney(budgetMinimum, currencyCode) })}
+            </Text>
+          ) : null}
           <Card
             elevated
             style={StyleSheet.flatten([

@@ -38,7 +38,8 @@
     "years": "years",
     "today": "Today",
     "week": "Week",
-    "month": "Month"
+    "month": "Month",
+    "perWeek": "per week"
   },
   "tabs": {
     "home": "Home",
@@ -119,7 +120,8 @@
     "proteinTarget": "Protein target",
     "waterTarget": "Water target",
     "finish": "Build my plan",
-    "disclaimer": "NutriFit does not replace a doctor or dietitian. Consult a professional for medical conditions, pregnancy, eating disorder history or if you are under 18."
+    "disclaimer": "NutriFit does not replace a doctor or dietitian. Consult a professional for medical conditions, pregnancy, eating disorder history or if you are under 18.",
+    "weekly": "Weekly"
   },
   "goal": {
     "loss": "Weight loss",
@@ -253,12 +255,14 @@
     "affordableSwaps": "Affordable swaps",
     "staleWarning": "Some local prices are missing or stale. Estimates may be inaccurate.",
     "noPrices": "No verified local prices for this city yet.",
-    "noBudgetBody": "Set a daily or monthly food budget to see cost guidance.",
-    "overBudget": "The plan costs more than your daily budget",
-    "withinBudget": "The plan fits your daily budget",
+    "noBudgetBody": "Set a weekly food budget to see cost guidance.",
+    "overBudget": "The plan costs more than your weekly budget",
+    "withinBudget": "The plan fits your weekly budget",
     "edit": "Edit budget",
     "priceNote": "Costs use stored price estimates, not live market prices.",
-    "setBudget": "Set budget"
+    "setBudget": "Set budget",
+    "belowMinimum": "Minimum weekly budget is {{amount}} for your plan. Enter at least that amount.",
+    "pricesUnavailable": "Prices are unavailable, so the minimum budget cannot be checked. Try again later."
   },
   "grocery": {
     "title": "Grocery list",
@@ -272,7 +276,8 @@
     "purchasedAmount": "Purchased",
     "dish": "Dish",
     "ingredients": "Ingredients",
-    "priceUnavailable": "Price unavailable"
+    "priceUnavailable": "Price unavailable",
+    "ingredientsTotal": "Ingredients: {{amount}}"
   },
   "progress": {
     "title": "Progress",

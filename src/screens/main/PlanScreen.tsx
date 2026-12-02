@@ -62,7 +62,7 @@ export default function PlanScreen() {
     return plan.days.find(day => day.id === selectedDayId) ?? plan.days.find(day => day.planDate === toDateKey()) ?? plan.days[0] ?? null;
   }, [plan, selectedDayId]);
 
-  const dailyBudget = budget ? (budget.budgetPeriod === 'monthly' ? budget.amount / 30 : budget.amount) : 0;
+  const dailyBudget = budget ? Math.max(0, budget.amount) / 7 : 0;
   const weeklyCost = plan ? plan.days.reduce((sum, day) => sum + day.estimatedCost, 0) : 0;
   const budgetWarning = selectedDay ? selectedDay.estimatedCost > dailyBudget && dailyBudget > 0 : false;
   const stalePrice = useMemo(() => {

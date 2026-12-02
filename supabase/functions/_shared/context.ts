@@ -89,7 +89,8 @@ export async function loadUserContext(
 
   const budgetRow = budgetRes.data;
   const budget: UserBudget = {
-    budgetPeriod: budgetRow?.budget_period === 'monthly' ? 'monthly' : 'daily',
+    // Weekly-only: the migration converts stored daily/monthly amounts to weekly.
+    budgetPeriod: 'weekly',
     amount: num(budgetRow?.amount, 0),
     currencyCode: 'PKR',
     countryCode: 'PK' as CountryCode,

@@ -280,18 +280,28 @@ export const SELF_INGREDIENT_IDS = new Set([
   'tofu',
 ]);
 
+/** Canonical catalogue name, e.g. 'apple'. In Supabase mode food.id is a
+ * UUID and the recipes are keyed by canonical name, so every recipe
+ * lookup must go through this — looking a UUID up in RECIPES finds
+ * nothing and every dish ends up with "price unavailable". In demo
+ * mode id and canonical name are the same, so this is a no-op there. */
+export function foodCanonicalId(food: FoodItem): string {
+  return food.canonicalName?.trim() ? food.canonicalName.trim() : food.id;
+}
+
 export function isIngredientFood(food: FoodItem): boolean {
-  return food.category === 'Ingredient' || SELF_INGREDIENT_IDS.has(food.id);
+  return food.category === 'Ingredient' || SELF_INGREDIENT_IDS.has(foodCanonicalId(food));
 }
 
 /** Recipe for a dish, or the food itself for simple foods. Null = no recipe. */
 export function getRecipeFor(food: FoodItem): RecipeIngredient[] | null {
-  const recipe = RECIPES[food.id];
+  const key = foodCanonicalId(food);
+  const recipe = RECIPES[key];
   if (recipe) {
     return recipe;
   }
   if (isIngredientFood(food)) {
-    return [{ foodItemId: food.id, gramsPer100g: 100 }];
+    return [{ foodItemId: key, gramsPer100g: 100 }];
   }
   return null;
 }
@@ -317,10 +327,14 @@ export function expandDishToIngredients(
   if (!recipe) {
     return null;
   }
+  // Recipe entries are canonical names ('raw-egg', 'apple'); the
+  // catalogue is keyed by UUID in Supabase mode, so resolve by
+  // canonical name first and fall back to the raw id (demo mode).
+  const foodByCanonical = new Map(foods.map(f => [foodCanonicalId(f), f]));
   const foodById = new Map(foods.map(f => [f.id, f]));
   const expanded: ExpandedIngredient[] = [];
   for (const entry of recipe) {
-    const ingredient = foodById.get(entry.foodItemId);
+    const ingredient = foodByCanonical.get(entry.foodItemId) ?? foodById.get(entry.foodItemId);
     if (!ingredient) {
       return null;
     }

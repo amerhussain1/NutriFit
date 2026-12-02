@@ -38,7 +38,8 @@
     "years": "saal",
     "today": "Aaj",
     "week": "Hafta",
-    "month": "Mahina"
+    "month": "Mahina",
+    "perWeek": "har haftay"
   },
   "tabs": {
     "home": "Home",
@@ -119,7 +120,8 @@
     "proteinTarget": "Protein target",
     "waterTarget": "Pani target",
     "finish": "Mera plan banayein",
-    "disclaimer": "NutriFit doctor ya dietitian ka badal nahi. Medical condition, pregnancy, eating disorder history ya 18 saal se kam umar mein expert se mashwara karein."
+    "disclaimer": "NutriFit doctor ya dietitian ka badal nahi. Medical condition, pregnancy, eating disorder history ya 18 saal se kam umar mein expert se mashwara karein.",
+    "weekly": "Hafta waar"
   },
   "goal": {
     "loss": "Wazan kam karna",
@@ -253,12 +255,14 @@
     "affordableSwaps": "Saste mutabadil",
     "staleWarning": "Kuch local qeemtein ghayab ya purani hain. Andaze ghalat ho sakte hain.",
     "noPrices": "Is shehar ke liye verified local qeemtein nahi.",
-    "noBudgetBody": "Rozana ya mahana khane ka budget set karein taake kharch ki rehnumai mile.",
-    "overBudget": "Plan aap ke rozana budget se zyada kharch karta hai",
-    "withinBudget": "Plan aap ke rozana budget mein hai",
+    "noBudgetBody": "Hafta waar khane ka budget set karein taake kharch ki rehnumai mile.",
+    "overBudget": "Plan aap ke hafta waar budget se zyada kharch karta hai",
+    "withinBudget": "Plan aap ke hafta waar budget mein hai",
     "edit": "Budget tabdeel karein",
     "priceNote": "Kharche mehfooz qeematon ke andaze hain, market ki live qeemtein nahi.",
-    "setBudget": "Budget set karein"
+    "setBudget": "Budget set karein",
+    "belowMinimum": "Aap ke plan ke liye kam az kam hafta waar budget {{amount}} hai. Kam az kam yeh raqam darj karein.",
+    "pricesUnavailable": "Qeematein dastiyab nahi hain, is liye kam az kam budget check nahi kiya ja sakta. Baad mein dobara koshish karein."
   },
   "grocery": {
     "title": "Grocery list",
@@ -272,7 +276,8 @@
     "purchasedAmount": "Khareedi gayi raqam",
     "dish": "Dish",
     "ingredients": "Ajzaa",
-    "priceUnavailable": "Qeemat dastiyab nahi"
+    "priceUnavailable": "Qeemat dastiyab nahi",
+    "ingredientsTotal": "Ajza: {{amount}}"
   },
   "progress": {
     "title": "Progress",

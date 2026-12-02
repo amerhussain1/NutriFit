@@ -234,7 +234,9 @@
     "emptyBody": "Pehle khane ka plan banayein, phir shopping list banayein.",
     "purchased": "Khareed liya",
     "pending": "Baqi",
-    "estimate": "Takhmeeni total"
+    "estimate": "Takhmeeni total",
+    "remaining": "Baqi raqam",
+    "purchasedAmount": "Khareedi gayi raqam"
   },
   "progress": {
     "title": "Progress",

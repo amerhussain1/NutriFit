@@ -48,10 +48,18 @@ export const loadUserData = createAsyncThunk(
   async (userId: string, { rejectWithValue }) => {
     try {
       const snapshot = await api.fetchSnapshot(userId);
-      const foods = snapshot.profile
-        ? await api.fetchFoods(snapshot.profile)
+      const seeded = await api.ensureInitialWeightLog(
+        userId,
+        snapshot.profile,
+        snapshot.weightLogs,
+      );
+      const snapshotWithWeight = seeded
+        ? { ...snapshot, weightLogs: [...snapshot.weightLogs, seeded] }
+        : snapshot;
+      const foods = snapshotWithWeight.profile
+        ? await api.fetchFoods(snapshotWithWeight.profile)
         : [];
-      return { snapshot, foods, demo: userId === 'demo-user' };
+      return { snapshot: snapshotWithWeight, foods, demo: userId === 'demo-user' };
     } catch (error) {
       return rejectWithValue((error as Error).message);
     }
@@ -152,6 +160,7 @@ export const replacePlanMeal = createAsyncThunk(
         params.reason,
         data.foods,
         params.foodItemId,
+        data.preferences ?? undefined,
       );
     } catch (error) {
       return rejectWithValue((error as Error).message);

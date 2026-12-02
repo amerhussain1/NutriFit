@@ -49,6 +49,7 @@ import type {
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { logout } from '../../store/slices/authSlice';
 import {
+  addWeight,
   createPlan,
   saveBudgetData,
   saveGoalData,
@@ -70,6 +71,12 @@ import {
 } from '../../utils/goalValidation';
 import { calculateDailyTargets, calculateAge, bmi, isUnderweightBmi, safeCalorieTarget } from '../../utils/nutrition';
 import { feetInchesToCm, formatHeight, formatWeight, kgToLb, lbToKg } from '../../utils/units';
+import {
+  heightToFeetInches,
+  targetWeightDisplay,
+  targetWeightToKg,
+  targetWeightUnitLabel,
+} from '../../utils/measurements';
 import { titleCase } from '../../utils/format';
 import { useAppTheme } from '../../theme';
 
@@ -179,6 +186,13 @@ export default function OnboardingScreen() {
         : Number(personal.weightKg),
     [personal],
   );
+  // Target weight is typed in the unit the user sees (kg in metric, lb in
+  // imperial). It used to be stored as kg whatever the user typed, so an
+  // imperial user entering 143 lb ended up with a 143 kg target.
+  const canonicalTargetWeightKg = useMemo(
+    () => targetWeightToKg(Number(targetWeight) || 0, personal.units),
+    [targetWeight, personal.units],
+  );
 
   const updatePersonal = <K extends keyof PersonalForm>(key: K, value: PersonalForm[K]) => {
     setPersonal(current => ({ ...current, [key]: value }));
@@ -199,15 +213,16 @@ export default function OnboardingScreen() {
     }
     if (units === 'imperial') {
       const cm = Number(personal.heightCm) || 170;
-      const feet = Math.floor(cm / 2.54 / 12);
-      const inches = Math.round((cm / 2.54 - feet * 12) * 10) / 10;
+      const { feet, inches } = heightToFeetInches(cm);
       setPersonal(current => ({
         ...current,
         units,
         heightFeet: String(feet),
         heightInches: String(inches),
         weightLb: String(kgToLb(Number(current.weightKg) || 70)),
+        // Keep the typed target weight the same physical weight.
       }));
+      setTargetWeight(String(targetWeightDisplay(canonicalTargetWeightKg, 'imperial')));
     } else {
       setPersonal(current => ({
         ...current,
@@ -217,6 +232,7 @@ export default function OnboardingScreen() {
         ),
         weightKg: String(lbToKg(Number(current.weightLb) || 0)),
       }));
+      setTargetWeight(String(Math.round(canonicalTargetWeightKg * 10) / 10));
     }
   };
 
@@ -263,7 +279,7 @@ export default function OnboardingScreen() {
   const validateGoal = () => {
     const parsed = goalSchema.safeParse({
       goalType,
-      targetWeightKg: targetWeight,
+      targetWeightKg: canonicalTargetWeightKg,
       activityLevel,
       heightCm: canonicalHeight,
       weightKg: canonicalWeight,
@@ -281,7 +297,7 @@ export default function OnboardingScreen() {
       weightKg: canonicalWeight,
       heightCm: canonicalHeight,
       goal: goalType,
-      targetWeightKg: targetWeight,
+      targetWeightKg: canonicalTargetWeightKg,
       goalMode,
       confirmedOverweightGain: overweightGainConfirmed,
     });
@@ -291,10 +307,10 @@ export default function OnboardingScreen() {
     if (safety.overweightWeightGainWarning && !overweightGainConfirmed) {
       next.form = OVERWEIGHT_WEIGHT_GAIN_MESSAGE;
     }
-    if (goalType === 'gain' && !(Number(targetWeight) > canonicalWeight)) {
+    if (goalType === 'gain' && !(canonicalTargetWeightKg > canonicalWeight)) {
       next.targetWeightKg = TARGET_WEIGHT_GAIN_MESSAGE;
     }
-    if (goalType === 'loss' && !(Number(targetWeight) < canonicalWeight)) {
+    if (goalType === 'loss' && !(canonicalTargetWeightKg < canonicalWeight)) {
       next.targetWeightKg = TARGET_WEIGHT_LOSS_MESSAGE;
     }
     return next;
@@ -342,7 +358,7 @@ export default function OnboardingScreen() {
         weightKg: canonicalWeight,
         heightCm: canonicalHeight,
         goal: goalType,
-        targetWeightKg: targetWeight,
+        targetWeightKg: canonicalTargetWeightKg,
         goalMode,
         confirmedOverweightGain: overweightGainConfirmed,
       });
@@ -352,7 +368,9 @@ export default function OnboardingScreen() {
             text: SWITCH_TO_WEIGHT_LOSS,
             onPress: () => {
               setGoalType('loss');
-              setTargetWeight(String(Math.round(canonicalWeight * 0.92)));
+              setTargetWeight(
+                String(targetWeightDisplay(Math.round(canonicalWeight * 0.92), personal.units)),
+              );
               setGoalMode('standard');
               setOverweightGainConfirmed(false);
             },
@@ -413,13 +431,13 @@ export default function OnboardingScreen() {
     () => ({
       goalType,
       targetWeightKg:
-        goalType === 'maintain' ? canonicalWeight : Number(targetWeight) || canonicalWeight,
+        goalType === 'maintain' ? canonicalWeight : canonicalTargetWeightKg || canonicalWeight,
       activityLevel,
       targetDate: null,
       goalMode,
       bmi: bmi(canonicalWeight, canonicalHeight),
     }),
-    [goalType, targetWeight, activityLevel, canonicalWeight, goalMode, canonicalHeight],
+    [goalType, canonicalTargetWeightKg, activityLevel, canonicalWeight, goalMode, canonicalHeight],
   );
 
   const preferences: UserPreferences = useMemo(
@@ -451,11 +469,17 @@ export default function OnboardingScreen() {
 
   const finish = async () => {
     if (!session) {
+      Alert.alert(t('common.error'), t('errors.unknown'));
       return;
     }
     setSaving(true);
     try {
       await dispatch(saveProfileData({ userId: session.user.id, profile })).unwrap();
+      try {
+        await dispatch(addWeight({ userId: session.user.id, weightKg: profile.weightKg })).unwrap();
+      } catch {
+        // Seeding the first weight entry is best-effort; the first login backfills it instead.
+      }
       await dispatch(saveGoalData({ userId: session.user.id, goal })).unwrap();
       await dispatch(savePreferencesData({ userId: session.user.id, preferences })).unwrap();
       await dispatch(saveBudgetData({ userId: session.user.id, budget })).unwrap();
@@ -485,13 +509,23 @@ export default function OnboardingScreen() {
 
   const age = calculateAge(personal.dateOfBirth);
   const bmiValue = bmi(canonicalWeight, canonicalHeight);
-  const unsafeWeightLoss = isUnderweightBmi(bmiValue);
+  // Only force the goal away from weight loss when the measurements are
+  // actually valid and underweight. With a missing/invalid height the BMI
+  // is 0, which used to silently flip every new user to Maintain.
+  const measurementsValid =
+    Number.isFinite(canonicalHeight) &&
+    Number.isFinite(canonicalWeight) &&
+    canonicalHeight >= 120 &&
+    canonicalHeight <= 230 &&
+    canonicalWeight >= 30 &&
+    canonicalWeight <= 250;
+  const unsafeWeightLoss = measurementsValid && isUnderweightBmi(bmiValue);
   useEffect(() => {
     if (unsafeWeightLoss && goalType === 'loss') {
       setGoalType('maintain');
-      setTargetWeight(String(Math.round(canonicalWeight)));
+      setTargetWeight(String(targetWeightDisplay(Math.round(canonicalWeight), personal.units)));
     }
-  }, [unsafeWeightLoss, goalType, canonicalWeight]);
+  }, [unsafeWeightLoss, goalType, canonicalWeight, personal.units]);
 
   return (
     <Screen scroll keyboard>
@@ -697,6 +731,7 @@ export default function OnboardingScreen() {
             value={personal.countryCode}
             options={[
               { value: 'PK', label: 'Pakistan' },
+              { value: 'IN', label: 'India' },
             ]}
             onChange={value => changeCountry(value as CountryCode)}
           />
@@ -740,11 +775,17 @@ export default function OnboardingScreen() {
                     setOverweightGainConfirmed(false);
                     setGoalMode('standard');
                     if (option.value === 'loss') {
-                      setTargetWeight(String(Math.round(canonicalWeight * 0.92)));
+                      setTargetWeight(
+                        String(targetWeightDisplay(Math.round(canonicalWeight * 0.92), personal.units)),
+                      );
                     } else if (option.value === 'gain') {
-                      setTargetWeight(String(Math.round(canonicalWeight * 1.08)));
+                      setTargetWeight(
+                        String(targetWeightDisplay(Math.round(canonicalWeight * 1.08), personal.units)),
+                      );
                     } else {
-                      setTargetWeight(String(Math.round(canonicalWeight)));
+                      setTargetWeight(
+                        String(targetWeightDisplay(Math.round(canonicalWeight), personal.units)),
+                      );
                     }
                   }}
                   style={[
@@ -792,7 +833,7 @@ export default function OnboardingScreen() {
             </View>
           ) : null}
           <Input
-            label={`${t('onboarding.targetWeight')} (kg)`}
+            label={`${t('onboarding.targetWeight')} (${targetWeightUnitLabel(personal.units)})`}
             keyboardType="decimal-pad"
             value={targetWeight}
             onChangeText={setTargetWeight}

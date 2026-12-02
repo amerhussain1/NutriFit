@@ -96,7 +96,10 @@ export default function HomeScreen() {
     if (!plan) {
       return null;
     }
-    return plan.days.find(day => day.planDate === toDateKey()) ?? plan.days[0] ?? null;
+    // Do not fall back to day 1 when today is not in the plan: an expired
+    // plan used to be shown as "today's plan" with stale meals and costs.
+    // Returning null shows the no-plan state, which prompts regeneration.
+    return plan.days.find(day => day.planDate === toDateKey()) ?? null;
   }, [plan]);
 
   const dailyBudget = budget ? (budget.budgetPeriod === 'monthly' ? budget.amount / 30 : budget.amount) : 0;
@@ -186,26 +189,42 @@ export default function HomeScreen() {
         return;
       }
       if (completed) {
-        await dispatch(
-          addFoodLog({
-            userId,
-            log: {
-              foodItemId: item.foodItemId,
-              foodName: item.foodName,
-              consumedAt: new Date().toISOString(),
-              mealType: item.mealType,
-              quantityGrams: item.quantityGrams,
-              calories: item.calories,
-              protein: item.protein,
-              carbs: item.carbs,
-              fat: item.fat,
-            },
-          }),
-        ).unwrap();
+        // Don't log the same meal twice: toggling a meal off and on, or
+        // logging it manually and then completing it, used to add a
+        // second identical food log and double-count its calories.
+        const alreadyLogged = foodLogs.some(
+          entry =>
+            isSameDay(entry.consumedAt, new Date()) &&
+            entry.foodName === item.foodName &&
+            entry.mealType === item.mealType &&
+            entry.calories === item.calories,
+        );
+        if (!alreadyLogged) {
+          await dispatch(
+            addFoodLog({
+              userId,
+              log: {
+                foodItemId: item.foodItemId,
+                foodName: item.foodName,
+                consumedAt: new Date().toISOString(),
+                mealType: item.mealType,
+                quantityGrams: item.quantityGrams,
+                calories: item.calories,
+                protein: item.protein,
+                carbs: item.carbs,
+                fat: item.fat,
+              },
+            }),
+          ).unwrap();
+        }
       } else {
-        const log = foodLogs.find(
+        // Remove the most recent matching log, not the first one: the
+        // same food can appear twice in a day (e.g. daal at lunch and
+        // dinner), and removing the first match deleted the wrong meal.
+        const matching = foodLogs.filter(
           entry => entry.foodName === item.foodName && entry.mealType === item.mealType && entry.calories === item.calories,
         );
+        const log = matching[matching.length - 1];
         if (log) {
           await dispatch(removeFoodLog({ userId, id: log.id })).unwrap();
         }

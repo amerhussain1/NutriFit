@@ -234,7 +234,9 @@
     "emptyBody": "پہلے کھانے کا پلان بنائیں، پھر خریداری کی فہرست بنائیں۔",
     "purchased": "خرید لیا",
     "pending": "باقی",
-    "estimate": "تخمینی کل"
+    "estimate": "تخمینی کل",
+    "remaining": "باقی رقم",
+    "purchasedAmount": "خریدی گئی رقم"
   },
   "progress": {
     "title": "پیش رفت",

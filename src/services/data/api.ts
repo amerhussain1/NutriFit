@@ -25,6 +25,10 @@ import {
   replaceMealItem,
   replacementCandidates,
 } from '../../utils/plan';
+import {
+  TARGET_WEIGHT_GAIN_MESSAGE,
+  TARGET_WEIGHT_LOSS_MESSAGE,
+} from '../../utils/goalValidation';
 import { supabase } from '../supabase/client';
 import {
   emptyLocalState,
@@ -509,7 +513,7 @@ export async function generatePlan(
         throw new Error('errors.unsafeWeightLoss');
       }
       if (!(input.goal.targetWeightKg < input.profile.weightKg)) {
-        throw new Error('errors.unsafeWeightLoss');
+        throw new Error(TARGET_WEIGHT_LOSS_MESSAGE);
       }
       const targetBmi = input.goal.targetWeightKg / ((input.profile.heightCm / 100) ** 2);
       if (Number(targetBmi.toFixed(1)) <= 18.5) {
@@ -517,7 +521,7 @@ export async function generatePlan(
       }
     }
     if (input.goal.goalType === 'gain' && !(input.goal.targetWeightKg > input.profile.weightKg)) {
-      throw new Error('errors.unsafeWeightLoss');
+      throw new Error(TARGET_WEIGHT_GAIN_MESSAGE);
     }
     if (shouldUseLocal(userId)) {
       console.log('[api] generatePlan local', userId);
@@ -549,6 +553,7 @@ export async function replaceMeal(
   reason: ReplacementRequest['reason'],
   foods: FoodItem[],
   foodItemId?: string,
+  preferences?: UserPreferences,
 ): Promise<MealPlan> {
   if (shouldUseLocal(userId)) {
     const day = plan.days.find(d => d.items.some(item => item.id === itemId));
@@ -561,6 +566,7 @@ export async function replaceMeal(
       reason,
       foods,
       currencyCode: plan.currencyCode,
+      preferences,
     });
     const best =
       reason === 'higher_protein'
@@ -803,6 +809,25 @@ export async function addWeight(
   return { ...entry, id: data.id };
 }
 
+export async function ensureInitialWeightLog(
+  userId: string,
+  profile: Profile | null,
+  weightLogs: WeightLog[],
+): Promise<WeightLog | null> {
+  if (!profile || weightLogs.length > 0) {
+    return null;
+  }
+  const weightKg = profile.weightKg;
+  if (!Number.isFinite(weightKg) || weightKg < 30 || weightKg > 250) {
+    return null;
+  }
+  try {
+    return await addWeight(userId, weightKg);
+  } catch {
+    return null;
+  }
+}
+
 export async function toggleFavorite(
   userId: string,
   params: { foodItemId?: string; mealPlanItemId?: string; name: string; calories?: number },
@@ -851,6 +876,25 @@ export async function toggleFavorite(
   }
 }
 
+export function mapGroceryItemIds(
+  list: GroceryList,
+  rows: Array<Record<string, any>>,
+): GroceryList {
+  const idByFood = new Map<string, string>();
+  for (const row of rows) {
+    if (typeof row?.food_item_id === 'string' && typeof row?.id === 'string') {
+      idByFood.set(row.food_item_id, row.id);
+    }
+  }
+  return {
+    ...list,
+    items: list.items.map(item => ({
+      ...item,
+      id: idByFood.get(item.foodItemId) ?? item.id,
+    })),
+  };
+}
+
 export async function generateGroceryList(
   userId: string,
   plan: MealPlan,
@@ -886,11 +930,24 @@ export async function generateGroceryList(
     purchased: false,
     price_stale: item.priceStale,
   }));
-  const { error: itemsError } = await client.from('grocery_list_items').insert(items);
+  const { data: insertedItems, error: itemsError } = await client
+    .from('grocery_list_items')
+    .insert(items)
+    .select('id, food_item_id');
   if (itemsError) {
     throw new Error(itemsError.message);
   }
-  return { ...list, id: inserted.id };
+  if (insertedItems && insertedItems.length === items.length) {
+    return { ...list, id: inserted.id, items: mapGroceryItemIds(list, insertedItems).items };
+  }
+  const { data: refetched, error: refetchError } = await client
+    .from('grocery_list_items')
+    .select('id, food_item_id')
+    .eq('grocery_list_id', inserted.id);
+  if (refetchError || !refetched) {
+    throw new Error(refetchError?.message ?? 'Could not load grocery list items.');
+  }
+  return { ...list, id: inserted.id, items: mapGroceryItemIds(list, refetched).items };
 }
 
 export async function setGroceryItemPurchased(

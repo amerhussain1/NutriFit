@@ -234,7 +234,9 @@
     "emptyBody": "Generate a meal plan first, then build your shopping list.",
     "purchased": "Purchased",
     "pending": "Pending",
-    "estimate": "Estimated total"
+    "estimate": "Estimated total",
+    "remaining": "Remaining",
+    "purchasedAmount": "Purchased"
   },
   "progress": {
     "title": "Progress",

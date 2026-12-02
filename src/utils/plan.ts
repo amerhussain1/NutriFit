@@ -169,8 +169,17 @@ function scaleDayItems(items: MealPlanItem[], targetCost: number): MealPlanItem[
 
 export function generateLocalPlan(input: PlanGenerationInput): MealPlan {
   const { profile, goal, preferences, budget, targets, foods, startDate } = input;
+  // Mirror the server planner: if nothing survives the diet/allergy/
+  // dislike filter, fail loudly instead of silently planning with the
+  // forbidden foods. The old fallback (`usable = allowed.length ? allowed
+  // : foods`) could put an allergen on a user's plate.
   const allowed = foods.filter(food => isFoodAllowed(food, preferences));
-  const usable = allowed.length > 0 ? allowed : foods;
+  if (allowed.length === 0) {
+    throw new Error(
+      'No foods match the current diet, allergy and dislike settings. Loosen a preference to continue.',
+    );
+  }
+  const usable = allowed;
   const preferred = preferences.preferredFoods;
 
   const byMeal = new Map<MealType, FoodItem[]>();
@@ -235,13 +244,19 @@ export function generateLocalPlan(input: PlanGenerationInput): MealPlan {
 }
 
 export function replacementCandidates(
-  request: ReplacementRequest,
+  request: ReplacementRequest & { preferences?: UserPreferences },
 ): FoodItem[] {
   const { planItem, reason, foods } = request;
-  const sameMeal = foods.filter(
+  // A replacement must never re-introduce a food the user's diet, allergy
+  // or dislike settings forbid. The server already enforces this; the
+  // local path did not, so an allergic user could be offered the allergen.
+  const pool0 = request.preferences
+    ? foods.filter(food => isFoodAllowed(food, request.preferences!))
+    : foods;
+  const sameMeal = pool0.filter(
     food => food.mealTypes.includes(planItem.mealType) && food.id !== planItem.foodItemId,
   );
-  const pool = sameMeal.length > 0 ? sameMeal : foods.filter(f => f.id !== planItem.foodItemId);
+  const pool = sameMeal.length > 0 ? sameMeal : pool0.filter(f => f.id !== planItem.foodItemId);
   const currentProteinPer100 = planItem.quantityGrams > 0
     ? (planItem.protein / planItem.quantityGrams) * 100
     : 0;
@@ -301,6 +316,13 @@ export function buildGroceryList(
 
   plan.days.forEach(day => {
     day.items.forEach(item => {
+      // Custom meals have no catalogue food (foodItemId is '') and no
+      // price, so they cannot be bought as groceries. Skipping them also
+      // stops several different custom meals being merged into one
+      // wrongly-named grocery item under the '' key.
+      if (!item.foodItemId) {
+        return;
+      }
       const existing = aggregate.get(item.foodItemId);
       const food = foodById.get(item.foodItemId);
       const stale = food ? isPriceStale(food) : true;
@@ -331,6 +353,22 @@ export function buildGroceryList(
     status: 'open',
     items: Array.from(aggregate.values()).sort((a, b) => a.name.localeCompare(b.name)),
     createdAt: new Date().toISOString(),
+  };
+}
+
+export function groceryTotals(items: GroceryItem[]): {
+  estimate: number;
+  purchasedTotal: number;
+  remainingTotal: number;
+} {
+  const estimate = items.reduce((sum, item) => sum + item.estimatedCost, 0);
+  const purchasedTotal = items
+    .filter(item => item.purchased)
+    .reduce((sum, item) => sum + item.estimatedCost, 0);
+  return {
+    estimate: Math.round(estimate * 10) / 10,
+    purchasedTotal: Math.round(purchasedTotal * 10) / 10,
+    remainingTotal: Math.round((estimate - purchasedTotal) * 10) / 10,
   };
 }
 

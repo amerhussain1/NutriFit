@@ -18,6 +18,11 @@ export function isPriceStale(food: FoodItem, now = new Date()): boolean {
   }
   if (!food.priceValidUntil) {
     const observed = new Date(food.priceObservedAt);
+    // A missing or unparseable observation date cannot prove the price
+    // is fresh; treat it as stale rather than silently trusting it.
+    if (Number.isNaN(observed.getTime())) {
+      return true;
+    }
     const ageDays = (now.getTime() - observed.getTime()) / 86400000;
     return ageDays > STALE_PRICE_DAYS;
   }

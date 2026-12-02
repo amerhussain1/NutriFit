@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useAppTheme } from '../../theme';
 
 type Props = {
@@ -10,16 +10,39 @@ type Props = {
   onPress?: () => void;
 };
 
-export default function Card({ children, style, padded = true, elevated = false }: Props) {
+export default function Card({ children, style, padded = true, elevated = false, onPress }: Props) {
   const theme = useAppTheme();
+  // onPress was declared in Props but never wired up, so every Card with
+  // onPress (Favorites, Grocery) looked tappable and did nothing.
+  if (!onPress) {
+    return (
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: elevated ? theme.colors.surfaceElevated : theme.colors.surface,
+            borderColor: theme.colors.border,
+            shadowColor: theme.colors.shadow,
+          },
+          padded && styles.padded,
+          elevated && styles.elevated,
+          style,
+        ]}
+      >
+        {children}
+      </View>
+    );
+  }
   return (
-    <View
-      style={[
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
         styles.card,
         {
           backgroundColor: elevated ? theme.colors.surfaceElevated : theme.colors.surface,
           borderColor: theme.colors.border,
           shadowColor: theme.colors.shadow,
+          opacity: pressed ? 0.85 : 1,
         },
         padded && styles.padded,
         elevated && styles.elevated,
@@ -27,7 +50,7 @@ export default function Card({ children, style, padded = true, elevated = false 
       ]}
     >
       {children}
-    </View>
+    </Pressable>
   );
 }
 

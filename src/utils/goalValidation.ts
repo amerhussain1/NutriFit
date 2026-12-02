@@ -88,9 +88,38 @@ export interface GoalValidationResult {
   overweightWeightGainWarning: boolean;
 }
 
+export const INVALID_MEASUREMENTS_MESSAGE =
+  'Enter a valid height (120–230 cm) and weight (30–250 kg) first.';
+
 export function validateGoalSafety(input: GoalValidationInput): GoalValidationResult {
   const weight = Number(input.weightKg);
   const height = Number(input.heightCm);
+  const measurementsInvalid =
+    !Number.isFinite(weight) ||
+    !Number.isFinite(height) ||
+    weight < 30 ||
+    weight > 250 ||
+    height < 120 ||
+    height > 230;
+  if (measurementsInvalid) {
+    return {
+      bmi: 0,
+      bmiValue: 0,
+      goal: normalizeGoalType(input.goal),
+      goalMode: input.goalMode ?? 'standard',
+      targetWeightKg: Number.isFinite(Number(input.targetWeightKg))
+        ? Number(input.targetWeightKg)
+        : weight,
+      valid: false,
+      blocked: true,
+      requiresConfirmation: false,
+      confirmationMessage: undefined,
+      messages: [INVALID_MEASUREMENTS_MESSAGE],
+      errors: [INVALID_MEASUREMENTS_MESSAGE],
+      underweightWeightLossBlocked: false,
+      overweightWeightGainWarning: false,
+    };
+  }
   const bmiValue = calculateBmi(weight, height);
   const bmiRoundedValue = Number(bmiValue.toFixed(1));
   const goal = normalizeGoalType(input.goal);

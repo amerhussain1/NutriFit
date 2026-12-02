@@ -102,6 +102,9 @@ export function isSafeTargetWeight(
   if (goalType === 'gain' && !(targetWeightKg > currentWeightKg)) {
     return false;
   }
+  if (goalType === 'maintain' && Math.abs(targetWeightKg - currentWeightKg) > 1) {
+    return false;
+  }
   return true;
 }
 
@@ -128,7 +131,9 @@ export function safeCalorieTarget(params: {
     }),
   );
   const tdee = Math.round(bmr * activityMultiplier(goal.activityLevel));
-  const floor = profile.sex === 'male' ? 1500 : 1200;
+  // Calorie floor by sex; 'other' uses the midpoint (1350) rather than
+  // silently applying the female floor.
+  const floor = profile.sex === 'male' ? 1500 : profile.sex === 'female' ? 1200 : 1350;
 
   if (age > 0 && age < 18) {
     return {

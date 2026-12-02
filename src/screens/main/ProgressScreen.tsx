@@ -126,7 +126,7 @@ export default function ProgressScreen() {
         <StatTile
           icon={change <= 0 ? 'trending-down-outline' : 'trending-up-outline'}
           label={t('progress.change')}
-          value={`${change > 0 ? '+' : ''}${Math.round(change * 10) / 10} kg`}
+          value={`${change > 0 ? '+' : ''}${formatWeightUnit(change, units)}`}
           color={theme.colors.info}
         />
       </View>

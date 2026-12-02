@@ -32,7 +32,7 @@ export default function ReplaceMealScreen({ navigation, route }: Props) {
   const theme = useAppTheme();
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { plan, foods, busy, error } = useAppSelector(state => state.data);
+  const { plan, foods, busy, error, preferences } = useAppSelector(state => state.data);
   const session = useAppSelector(state => state.auth.session);
   const userId = session?.user.id ?? 'demo-user';
   const [reason, setReason] = useState<ReplacementRequest['reason']>('cheaper');
@@ -49,11 +49,12 @@ export default function ReplaceMealScreen({ navigation, route }: Props) {
       reason,
       foods,
       currencyCode: plan.currencyCode,
+      preferences: preferences ?? undefined,
     })
       .map(food => ({ food, preview: replaceMealItem(item, food, reason) }))
       .sort((a, b) => a.preview.estimatedCost - b.preview.estimatedCost)
       .slice(0, 12);
-  }, [plan, item, reason, foods]);
+  }, [plan, item, reason, foods, preferences]);
 
   if (!plan || !day || !item) {
     return (

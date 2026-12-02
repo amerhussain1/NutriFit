@@ -47,8 +47,17 @@ export const personalInfoSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'required')
     .refine(value => {
-      const date = new Date(value);
-      return !Number.isNaN(date.getTime()) && date.getTime() < Date.now();
+      // new Date('2026-02-30') silently rolls over to 2 March, so verify
+      // the parsed parts round-trip instead of trusting the Date alone.
+      const [year, month, day] = value.split('-').map(Number);
+      const date = new Date(year, month - 1, day);
+      return (
+        !Number.isNaN(date.getTime()) &&
+        date.getFullYear() === year &&
+        date.getMonth() === month - 1 &&
+        date.getDate() === day &&
+        date.getTime() < Date.now()
+      );
     }, 'required'),
   sex: z.enum(['male', 'female', 'other']),
   heightCm: numberFromString('invalidNumber', 120, 230, 'heightRange'),
@@ -86,6 +95,11 @@ export const goalSchema = z
           return false;
         }
         if (data.goalType === 'gain' && !(data.targetWeightKg > data.weightKg)) {
+          return false;
+        }
+        // Maintain means staying at the current weight: a target several
+        // kilos away is a typo or a different goal, not maintenance.
+        if (data.goalType === 'maintain' && Math.abs(data.targetWeightKg - data.weightKg) > 1) {
           return false;
         }
       }

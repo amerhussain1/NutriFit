@@ -27,8 +27,10 @@ import {
 } from '../../utils/goalValidation';
 import { calculateDailyTargets, bmi } from '../../utils/nutrition';
 import { fetchFoods } from '../../services/data/api';
+import { heightToFeetInches, targetWeightDisplay, targetWeightToKg, targetWeightUnitLabel } from '../../utils/measurements';
+import { feetInchesToCm, kgToLb, lbToKg } from '../../utils/units';
 import { useAppTheme } from '../../theme';
-import type { ActivityLevel, GoalType, Profile } from '../../types';
+import type { ActivityLevel, GoalType, Profile, UnitSystem } from '../../types';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EditGoal'>;
@@ -42,10 +44,23 @@ export default function EditGoalScreen({ navigation }: Props) {
   const userId = session?.user.id ?? 'demo-user';
 
   const [goalType, setGoalType] = useState<GoalType>(goal?.goalType ?? 'maintain');
-  const [targetWeight, setTargetWeight] = useState(String(goal?.targetWeightKg ?? profile?.weightKg ?? 70));
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(goal?.activityLevel ?? 'moderate');
-  const [weightKg, setWeightKg] = useState(String(profile?.weightKg ?? 70));
+  // This screen used to label every field cm/kg and store the typed value
+  // as kg, whatever the user's unit setting was — an imperial user typing
+  // 143 lb as a target ended up with a 143 kg target. All three fields
+  // are now shown in the profile's unit system and converted to metric
+  // (cm/kg) before validation and saving.
+  const units: UnitSystem = profile?.units ?? 'metric';
+  const initialHeight = heightToFeetInches(profile?.heightCm ?? 170);
+  const [targetWeight, setTargetWeight] = useState(
+    String(targetWeightDisplay(goal?.targetWeightKg ?? profile?.weightKg ?? 70, units)),
+  );
+  const [weight, setWeight] = useState(
+    String(units === 'imperial' ? kgToLb(profile?.weightKg ?? 70) : Math.round((profile?.weightKg ?? 70) * 10) / 10),
+  );
   const [heightCm, setHeightCm] = useState(String(profile?.heightCm ?? 170));
+  const [heightFeet, setHeightFeet] = useState(String(initialHeight.feet));
+  const [heightInches, setHeightInches] = useState(String(initialHeight.inches));
   const [goalMode, setGoalMode] = useState(goal?.goalMode ?? 'standard');
   const [overweightGainConfirmed, setOverweightGainConfirmed] = useState(
     goal?.goalMode === 'lean_gain' || goal?.goalMode === 'recomp',
@@ -62,8 +77,13 @@ export default function EditGoalScreen({ navigation }: Props) {
     );
   }
 
-  const currentWeight = Number(weightKg) || profile.weightKg;
-  const currentHeight = Number(heightCm) || profile.heightCm;
+  const currentWeight =
+    units === 'imperial' ? lbToKg(Number(weight) || 0) : Number(weight) || profile.weightKg;
+  const currentHeight =
+    units === 'imperial'
+      ? feetInchesToCm(Number(heightFeet) || 0, Number(heightInches) || 0)
+      : Number(heightCm) || profile.heightCm;
+  const canonicalTargetWeightKg = targetWeightToKg(Number(targetWeight) || 0, units);
   const bmiValue = bmi(currentWeight, currentHeight);
   const unsafeWeightLoss = bmiValue <= 18.5;
 
@@ -73,7 +93,7 @@ export default function EditGoalScreen({ navigation }: Props) {
         text: SWITCH_TO_WEIGHT_LOSS,
         onPress: () => {
           setGoalType('loss');
-          setTargetWeight(String(Math.round(currentWeight * 0.92)));
+          setTargetWeight(String(targetWeightDisplay(Math.round(currentWeight * 0.92), units)));
           setGoalMode('standard');
           setOverweightGainConfirmed(false);
         },
@@ -91,7 +111,7 @@ export default function EditGoalScreen({ navigation }: Props) {
   const save = async () => {
     const parsed = goalSchema.safeParse({
       goalType,
-      targetWeightKg: targetWeight,
+      targetWeightKg: canonicalTargetWeightKg,
       activityLevel,
       heightCm: currentHeight,
       weightKg: currentWeight,
@@ -105,7 +125,7 @@ export default function EditGoalScreen({ navigation }: Props) {
       weightKg: currentWeight,
       heightCm: currentHeight,
       goal: goalType,
-      targetWeightKg: targetWeight,
+      targetWeightKg: canonicalTargetWeightKg,
       goalMode,
       confirmedOverweightGain: overweightGainConfirmed,
     });
@@ -189,11 +209,11 @@ export default function EditGoalScreen({ navigation }: Props) {
               setOverweightGainConfirmed(false);
               setGoalMode('standard');
               if (type === 'loss') {
-                setTargetWeight(String(Math.round(currentWeight * 0.92)));
+                setTargetWeight(String(targetWeightDisplay(Math.round(currentWeight * 0.92), units)));
               } else if (type === 'gain') {
-                setTargetWeight(String(Math.round(currentWeight * 1.08)));
+                setTargetWeight(String(targetWeightDisplay(Math.round(currentWeight * 1.08), units)));
               } else {
-                setTargetWeight(String(Math.round(currentWeight)));
+                setTargetWeight(String(targetWeightDisplay(Math.round(currentWeight), units)));
               }
             }}
           />
@@ -209,20 +229,53 @@ export default function EditGoalScreen({ navigation }: Props) {
           {OVERWEIGHT_WEIGHT_GAIN_MESSAGE}
         </Text>
       ) : null}
+      {units === 'metric' ? (
+        <>
+          <Input
+            label={`${t('onboarding.height')} (cm)`}
+            keyboardType="decimal-pad"
+            value={heightCm}
+            onChangeText={setHeightCm}
+          />
+          <Input
+            label={`${t('onboarding.weight')} (kg)`}
+            keyboardType="decimal-pad"
+            value={weight}
+            onChangeText={setWeight}
+          />
+        </>
+      ) : (
+        <View style={styles.row}>
+          <View style={styles.flex}>
+            <Input
+              label={`${t('onboarding.height')} (ft)`}
+              keyboardType="decimal-pad"
+              value={heightFeet}
+              onChangeText={setHeightFeet}
+            />
+          </View>
+          <View style={styles.gap} />
+          <View style={styles.flex}>
+            <Input
+              label="(in)"
+              keyboardType="decimal-pad"
+              value={heightInches}
+              onChangeText={setHeightInches}
+            />
+          </View>
+          <View style={styles.gap} />
+          <View style={styles.flex}>
+            <Input
+              label={`${t('onboarding.weight')} (lb)`}
+              keyboardType="decimal-pad"
+              value={weight}
+              onChangeText={setWeight}
+            />
+          </View>
+        </View>
+      )}
       <Input
-        label={`${t('onboarding.height')} (cm)`}
-        keyboardType="decimal-pad"
-        value={heightCm}
-        onChangeText={setHeightCm}
-      />
-      <Input
-        label={`${t('onboarding.weight')} (kg)`}
-        keyboardType="decimal-pad"
-        value={weightKg}
-        onChangeText={setWeightKg}
-      />
-      <Input
-        label={`${t('onboarding.targetWeight')} (kg)`}
+        label={`${t('onboarding.targetWeight')} (${targetWeightUnitLabel(units)})`}
         keyboardType="decimal-pad"
         value={targetWeight}
         onChangeText={setTargetWeight}
@@ -255,4 +308,7 @@ const styles = StyleSheet.create({
   goalRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 },
   goalButton: { marginRight: 8, marginBottom: 8 },
   warning: { marginBottom: 12, fontWeight: '600' },
+  row: { flexDirection: 'row' },
+  flex: { flex: 1 },
+  gap: { width: 8 },
 });

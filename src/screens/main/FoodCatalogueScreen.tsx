@@ -19,8 +19,9 @@ import EmptyState from '../../components/common/EmptyState';
 import { useAppSelector } from '../../store/hooks';
 import { formatMoney } from '../../utils/format';
 import { isPriceStale } from '../../utils/budget';
+import { isIngredientFood } from '../../constants/recipes';
 import { useAppTheme } from '../../theme';
-import type { FoodItem } from '../../types';
+import type { CurrencyCode, FoodItem } from '../../types';
 import type { MainTabNavigation } from '../../navigation/types';
 
 function normalise(value: string): string {
@@ -55,7 +56,7 @@ export default function FoodCatalogueScreen() {
     });
   }, [foods, query, category]);
 
-  const currency = profile?.countryCode === 'IN' ? 'INR' : 'PKR';
+  const currency: CurrencyCode = 'PKR';
 
   const renderItem = ({ item }: { item: FoodItem }) => {
     const stale = isPriceStale(item);
@@ -92,7 +93,7 @@ export default function FoodCatalogueScreen() {
         </View>
         <View style={styles.priceCol}>
           <Text style={[styles.price, { color: theme.colors.text }]}>
-            {item.pricePerKg > 0 ? formatMoney(item.pricePerKg, item.currencyCode || currency) : '—'}
+            {isIngredientFood(item) && item.pricePerKg > 0 ? formatMoney(item.pricePerKg, item.currencyCode || currency) : '—'}
           </Text>
           <Text style={[styles.priceUnit, { color: theme.colors.textMuted }]}>per kg</Text>
           {stale ? (

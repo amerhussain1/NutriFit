@@ -17,6 +17,7 @@ import { foodLogSchema } from '../../utils/validation';
 import { nutritionForQuantity } from '../../utils/nutrition';
 import { formatMoney, formatDate, titleCase } from '../../utils/format';
 import { isPriceStale } from '../../utils/budget';
+import { isIngredientFood } from '../../constants/recipes';
 import { MEAL_TYPES } from '../../constants/options';
 import { useAppTheme } from '../../theme';
 import type { MealType } from '../../types';
@@ -148,8 +149,10 @@ export default function FoodDetailScreen({ navigation, route }: Props) {
         />
         <View style={styles.logSummary}>
           <Text style={[styles.logSummaryLabel, { color: theme.colors.textMuted }]}>
-            {nutrition.calories} kcal · {nutrition.protein}g {t('home.protein')} ·{' '}
-            {formatMoney(food.pricePerKg * (amount / 1000), food.currencyCode)}
+            {nutrition.calories} kcal · {nutrition.protein}g {t('home.protein')}
+            {isIngredientFood(food)
+              ? ` · ${formatMoney(food.pricePerKg * (amount / 1000), food.currencyCode)}`
+              : ` · ${t('food.priceFromIngredients')}`}
           </Text>
           <Button title={t('food.log')} icon="add-circle-outline" onPress={log} />
         </View>
@@ -157,10 +160,14 @@ export default function FoodDetailScreen({ navigation, route }: Props) {
 
       <Text style={[styles.section, { color: theme.colors.text }]}>{t('budget.title')}</Text>
       <Card>
-        <InfoRow
-          label={t('food.per100g')}
-          value={`${formatMoney(food.pricePerKg, food.currencyCode)} / kg`}
-        />
+        {isIngredientFood(food) ? (
+          <InfoRow
+            label={t('food.per100g')}
+            value={`${formatMoney(food.pricePerKg, food.currencyCode)} / kg`}
+          />
+        ) : (
+          <InfoRow label={t('food.per100g')} value={t('food.priceFromIngredients')} />
+        )}
         <InfoRow label={t('food.source')} value={food.sourceName} />
         <InfoRow
           label={t('budget.lastUpdated')}

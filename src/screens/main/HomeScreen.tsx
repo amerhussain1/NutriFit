@@ -314,7 +314,7 @@ export default function HomeScreen() {
             value={formatMoney(dailyBudget, budget?.currencyCode ?? 'PKR')}
             hint={
               todayPlan
-                ? `${t('home.spent')} ${formatMoney(todayPlan.estimatedCost, todayPlan.currencyCode)}`
+                ? `${t('plan.ingredientCost')}: ${formatMoney(todayPlan.estimatedCost, todayPlan.currencyCode)}`
                 : undefined
             }
             color={theme.colors.accent}
@@ -403,7 +403,6 @@ export default function HomeScreen() {
                      <MealCard
                        key={item.id}
                        item={item}
-                       currencyCode={todayPlan!.currencyCode}
                        favorite={isFavorite(item.id)}
                        loading={
                          busy ||

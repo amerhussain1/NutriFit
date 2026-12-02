@@ -1,4 +1,5 @@
-import { dailyBudgetAmount, clamp, foodCost, isPriceStale, nutritionForQuantity, round1 } from './nutrition.ts';
+import { dailyBudgetAmount, clamp, isPriceStale, nutritionForQuantity, round1 } from './nutrition.ts';
+import { dishCost } from './recipes.ts';
 import type {
   AiSelection,
   DailyTargets,
@@ -80,9 +81,17 @@ function roundGrams(value: number, min = 20, max = 700): number {
   return clamp(Math.round(value / 5) * 5, min, max);
 }
 
-export function buildPlanItem(food: FoodItem, grams: number, mealType: MealType): PlanItemDraft {
+export function buildPlanItem(
+  food: FoodItem,
+  grams: number,
+  mealType: MealType,
+  foods: FoodItem[] = [],
+): PlanItemDraft {
   const safeGrams = roundGrams(grams);
   const nutrition = nutritionForQuantity(food, safeGrams);
+  // A dish's cost comes from its ingredients only — never its old
+  // ready-made pricePerKg. No recipe means the cost is unavailable.
+  const cost = foods.length > 0 ? dishCost(food, safeGrams, foods) : { cost: 0, unavailable: true };
   return {
     foodItemId: food.id,
     foodName: food.nameEn,
@@ -93,7 +102,8 @@ export function buildPlanItem(food: FoodItem, grams: number, mealType: MealType)
     protein: nutrition.protein,
     carbs: nutrition.carbs,
     fat: nutrition.fat,
-    estimatedCost: foodCost(food, safeGrams),
+    estimatedCost: cost.cost,
+    costUnavailable: cost.unavailable,
     preparationInstructions:
       food.instructions || `Prepare ${food.nameEn} using minimal oil and salt. Portion is measured after cooking.`,
     completionStatus: false,
@@ -130,7 +140,7 @@ function deterministicMeal(
   const targetCalories = targets.calories * MEAL_RATIOS[mealType];
   const per100 = Math.max(1, primary.caloriesPer100g);
   const primaryGrams = clamp((targetCalories * 0.75 * 100) / per100, 40, 500);
-  const items = [buildPlanItem(primary, primaryGrams, mealType)];
+  const items = [buildPlanItem(primary, primaryGrams, mealType, foods)];
 
   const sideCategories =
     mealType === 'breakfast'
@@ -144,7 +154,7 @@ function deterministicMeal(
   const sidePool = sides.length > 0 ? sides : foods.filter(food => food.id !== primary.id);
   const side = pickFood(sidePool, seed + 3, preferred);
   if (side) {
-    items.push(buildPlanItem(side, clamp(side.servingGrams, 20, 300), mealType));
+    items.push(buildPlanItem(side, clamp(side.servingGrams, 20, 300), mealType, foods));
   }
   return items;
 }
@@ -244,7 +254,7 @@ function aiDayToDraft(params: {
           continue;
         }
         seen.add(food.id);
-        mealItems.push(buildPlanItem(food, grams, mealType));
+        mealItems.push(buildPlanItem(food, grams, mealType, foods));
         if (mealItems.length >= 4) {
           break;
         }
@@ -463,7 +473,9 @@ export function replacementCandidates(params: {
 
   switch (reason) {
     case 'cheaper':
-      return pool.filter(food => foodCost(food, planItem.quantityGrams) < planItem.estimatedCost);
+      return pool.filter(
+        food => dishCost(food, planItem.quantityGrams, foods).cost < planItem.estimatedCost,
+      );
     case 'higher_protein':
       return pool.filter(food => food.proteinPer100g > currentProteinPer100);
     case 'vegetarian':
@@ -488,19 +500,22 @@ export function buildReplacementItem(params: {
   food: FoodItem;
   planItem: PlanItemDraft;
   reason: ReplacementReason;
+  foods: FoodItem[];
 }): PlanItemDraft {
-  const { food, planItem, reason } = params;
+  const { food, planItem, reason, foods } = params;
   const currentCalories = Math.max(1, planItem.calories);
   const per100 = Math.max(1, food.caloriesPer100g);
   let grams = clamp((currentCalories / per100) * 100, 30, 600);
 
   if (reason === 'cheaper') {
-    const maxAffordable = Math.max(30, (planItem.estimatedCost / Math.max(1, food.pricePerKg)) * 1000);
+    // Cap by the replacement's ingredient cost per kg, not its old dish price.
+    const costPerKg = Math.max(1, dishCost(food, 1000, foods).cost);
+    const maxAffordable = Math.max(30, (planItem.estimatedCost / costPerKg) * 1000);
     grams = clamp(Math.min(grams, maxAffordable), 30, 600);
   }
   if (reason === 'higher_protein') {
     grams = clamp(grams, 50, 600);
   }
 
-  return buildPlanItem(food, grams, planItem.mealType);
+  return buildPlanItem(food, grams, planItem.mealType, foods);
 }

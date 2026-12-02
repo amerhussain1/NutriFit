@@ -2,6 +2,39 @@ import type { BudgetPeriod, FoodItem, MealPlan, UserBudget } from '../types';
 
 export const STALE_PRICE_DAYS = 45;
 
+/** Lahore is the main city: seed and fetched prices are Lahore prices. */
+export const MAIN_CITY = 'Lahore';
+
+/** Relative price level per Pakistani city (Lahore = 1.05 in the old base). */
+export const PAKISTAN_CITY_FACTORS: Record<string, number> = {
+  Karachi: 1.08,
+  Lahore: 1.05,
+  Islamabad: 1.12,
+  Rawalpindi: 1.04,
+  Faisalabad: 0.98,
+  Multan: 0.96,
+  Peshawar: 0.97,
+  Quetta: 1.02,
+};
+
+export const PAKISTAN_CITIES = Object.keys(PAKISTAN_CITY_FACTORS);
+
+/**
+ * Derive another Pakistani city's price from the Lahore price.
+ * otherCityPrice = lahorePrice * (cityFactor[city] / cityFactor['Lahore'])
+ */
+export function priceForCity(lahorePrice: number, city: string): number {
+  const factor = PAKISTAN_CITY_FACTORS[city] ?? PAKISTAN_CITY_FACTORS.Lahore;
+  const lahoreFactor = PAKISTAN_CITY_FACTORS.Lahore;
+  return Math.round(((lahorePrice * factor) / lahoreFactor) * 10) / 10;
+}
+
+/** Mean price across all 8 Pakistani cities, from a Lahore price. */
+export function pakistanAveragePrice(lahorePrice: number): number {
+  const total = PAKISTAN_CITIES.reduce((sum, city) => sum + priceForCity(lahorePrice, city), 0);
+  return Math.round((total / PAKISTAN_CITIES.length) * 10) / 10;
+}
+
 export function dailyBudgetAmount(budget: UserBudget, daysInMonth = 30): number {
   const amount = Math.max(0, budget.amount);
   return budget.budgetPeriod === 'monthly' ? amount / daysInMonth : amount;

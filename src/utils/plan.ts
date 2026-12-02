@@ -14,7 +14,8 @@ import type {
   UserPreferences,
 } from '../types';
 import { addDays, clamp, toDateKey } from './format';
-import { foodCost, isPriceStale } from './budget';
+import { foodCost } from './budget';
+import { dishCost, expandDishToIngredients } from '../constants/recipes';
 import { nutritionForQuantity } from './nutrition';
 
 const MEAL_RATIOS: Record<MealType, number> = {
@@ -105,9 +106,14 @@ export function buildPlanItem(
   food: FoodItem,
   grams: number,
   mealType: MealType,
+  foods?: FoodItem[],
 ): MealPlanItem {
   const safeGrams = clamp(Math.round(grams / 5) * 5, 20, 700);
   const nutrition = nutritionForQuantity(food, safeGrams);
+  // A dish has no price of its own: its cost is its ingredients' cost.
+  // Without the catalogue we cannot price it, so mark it unavailable
+  // instead of falling back to the old ready-made price.
+  const priced = foods ? dishCost(food, safeGrams, foods) : { cost: 0, unavailable: true };
   return {
     id: createId('item'),
     foodItemId: food.id,
@@ -119,7 +125,8 @@ export function buildPlanItem(
     protein: nutrition.protein,
     carbs: nutrition.carbs,
     fat: nutrition.fat,
-    estimatedCost: foodCost(food, safeGrams),
+    estimatedCost: priced.cost,
+    costUnavailable: priced.unavailable || undefined,
     preparationInstructions: instructionsFor(food),
     completionStatus: false,
   };
@@ -205,12 +212,12 @@ export function generateLocalPlan(input: PlanGenerationInput): MealPlan {
       const targetCalories = targets.calories * MEAL_RATIOS[mealType];
       const per100 = Math.max(1, primary.caloriesPer100g);
       const primaryGrams = clamp((targetCalories * 0.75 * 100) / per100, 40, 500);
-      items.push(buildPlanItem(primary, primaryGrams, mealType));
+      items.push(buildPlanItem(primary, primaryGrams, mealType, usable));
 
       const side = chooseSide(usable, primary, mealType, seed, preferred);
       if (side) {
         const sideGrams = clamp(side.servingGrams, 20, 300);
-        items.push(buildPlanItem(side, sideGrams, mealType));
+        items.push(buildPlanItem(side, sideGrams, mealType, usable));
       }
     });
 
@@ -263,7 +270,12 @@ export function replacementCandidates(
 
   switch (reason) {
     case 'cheaper':
-      return pool.filter(food => foodCost(food, planItem.quantityGrams) < planItem.estimatedCost);
+      return pool.filter(food => {
+        const priced = (request as { foods?: FoodItem[] }).foods
+          ? dishCost(food, planItem.quantityGrams, (request as { foods?: FoodItem[] }).foods!)
+          : { cost: foodCost(food, planItem.quantityGrams), unavailable: false };
+        return !priced.unavailable && priced.cost < planItem.estimatedCost;
+      });
     case 'higher_protein':
       return pool.filter(food => food.proteinPer100g > currentProteinPer100);
     case 'vegetarian':
@@ -287,18 +299,22 @@ export function replaceMealItem(
   planItem: MealPlanItem,
   food: FoodItem,
   reason: ReplacementRequest['reason'],
+  foods?: FoodItem[],
 ): MealPlanItem {
   const currentCalories = Math.max(1, planItem.calories);
   const per100 = Math.max(1, food.caloriesPer100g);
   let grams = clamp((currentCalories / per100) * 100, 30, 600);
   if (reason === 'cheaper') {
-    const maxAffordable = Math.max(30, (planItem.estimatedCost / Math.max(1, food.pricePerKg)) * 1000);
+    const perKg = foods
+      ? dishCost(food, 1000, foods).cost
+      : food.pricePerKg;
+    const maxAffordable = Math.max(30, (planItem.estimatedCost / Math.max(1, perKg)) * 1000);
     grams = clamp(Math.min(grams, maxAffordable), 30, 600);
   }
   if (reason === 'higher_protein') {
     grams = clamp(grams, 50, 600);
   }
-  const built = buildPlanItem(food, grams, planItem.mealType);
+  const built = buildPlanItem(food, grams, planItem.mealType, foods);
   return {
     ...built,
     id: planItem.id,
@@ -312,46 +328,143 @@ export function buildGroceryList(
   _currencyCode: CurrencyCode,
 ): GroceryList {
   const foodById = new Map(foods.map(food => [food.id, food]));
-  const aggregate = new Map<string, GroceryItem>();
+  // Parents: one row per dish in the plan (weight only, NO price).
+  // Children: the dish's raw ingredients, aggregated per dish+ingredient
+  // across the whole week. Standalone foods (fruit, milk, nuts, ...) are
+  // single rows with no parent. Custom meals have no catalogue food and
+  // no recipe, so they are skipped — several different custom meals must
+  // never be merged into one wrongly-named grocery item under the '' key.
+  const parents = new Map<string, GroceryItem>();
+  const children = new Map<string, GroceryItem>();
 
   plan.days.forEach(day => {
     day.items.forEach(item => {
-      // Custom meals have no catalogue food (foodItemId is '') and no
-      // price, so they cannot be bought as groceries. Skipping them also
-      // stops several different custom meals being merged into one
-      // wrongly-named grocery item under the '' key.
       if (!item.foodItemId) {
         return;
       }
-      const existing = aggregate.get(item.foodItemId);
       const food = foodById.get(item.foodItemId);
-      const stale = food ? isPriceStale(food) : true;
-      if (existing) {
-        existing.quantityGrams += item.quantityGrams;
-        existing.estimatedCost =
-          Math.round((existing.estimatedCost + item.estimatedCost) * 10) / 10;
-        existing.priceStale = existing.priceStale || stale;
-      } else {
-        aggregate.set(item.foodItemId, {
+      if (!food) {
+        parents.set(item.foodItemId, {
           id: createId('grocery'),
           foodItemId: item.foodItemId,
           name: item.foodName,
           quantityGrams: item.quantityGrams,
           unit: 'g',
-          estimatedCost: item.estimatedCost,
+          estimatedCost: 0,
           purchased: false,
-          priceStale: stale,
+          priceStale: true,
+          isDishParent: true,
+          costUnavailable: true,
         });
+        return;
+      }
+      const expanded = expandDishToIngredients(food, item.quantityGrams, foods);
+      if (!expanded) {
+        const existing = parents.get(item.foodItemId);
+        if (existing) {
+          existing.quantityGrams += item.quantityGrams;
+        } else {
+          parents.set(item.foodItemId, {
+            id: createId('grocery'),
+            foodItemId: item.foodItemId,
+            name: item.foodName,
+            quantityGrams: item.quantityGrams,
+            unit: 'g',
+            estimatedCost: 0,
+            purchased: false,
+            priceStale: true,
+            isDishParent: true,
+            costUnavailable: true,
+          });
+        }
+        return;
+      }
+      const isSimple = expanded.length === 1 && expanded[0].ingredient.id === food.id;
+      if (isSimple) {
+        const key = `single:${food.id}`;
+        const existing = children.get(key);
+        if (existing) {
+          existing.quantityGrams = Math.round((existing.quantityGrams + expanded[0].grams) * 10) / 10;
+          existing.estimatedCost =
+            Math.round((existing.estimatedCost + expanded[0].cost) * 10) / 10;
+          existing.priceStale = existing.priceStale || expanded[0].priceStale;
+        } else {
+          children.set(key, {
+            id: createId('grocery'),
+            foodItemId: food.id,
+            name: food.nameEn,
+            quantityGrams: expanded[0].grams,
+            unit: 'g',
+            estimatedCost: expanded[0].cost,
+            purchased: false,
+            priceStale: expanded[0].priceStale,
+          });
+        }
+        return;
+      }
+      let parent = parents.get(item.foodItemId);
+      if (!parent) {
+        parent = {
+          id: createId('grocery'),
+          foodItemId: item.foodItemId,
+          name: item.foodName,
+          quantityGrams: 0,
+          unit: 'g',
+          estimatedCost: 0,
+          purchased: false,
+          priceStale: false,
+          isDishParent: true,
+        };
+        parents.set(item.foodItemId, parent);
+      }
+      parent.quantityGrams += item.quantityGrams;
+      for (const entry of expanded) {
+        const key = `${item.foodItemId}:${entry.ingredient.id}`;
+        const existing = children.get(key);
+        if (existing) {
+          existing.quantityGrams = Math.round((existing.quantityGrams + entry.grams) * 10) / 10;
+          existing.estimatedCost = Math.round((existing.estimatedCost + entry.cost) * 10) / 10;
+          existing.priceStale = existing.priceStale || entry.priceStale;
+        } else {
+          children.set(key, {
+            id: createId('grocery'),
+            foodItemId: entry.ingredient.id,
+            name: entry.ingredient.nameEn,
+            quantityGrams: entry.grams,
+            unit: 'g',
+            estimatedCost: entry.cost,
+            purchased: false,
+            priceStale: entry.priceStale,
+            parentDishId: item.foodItemId,
+            parentDishName: item.foodName,
+          });
+        }
       }
     });
   });
+
+  // Order: each dish parent first, then its ingredients, then standalone
+  // rows, all alphabetically by name within their group.
+  const ordered: GroceryItem[] = [];
+  const sortedParents = Array.from(parents.values()).sort((a, b) => a.name.localeCompare(b.name));
+  for (const parent of sortedParents) {
+    ordered.push(parent);
+    const kids = Array.from(children.values())
+      .filter(child => child.parentDishId === parent.foodItemId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    ordered.push(...kids);
+  }
+  const standalone = Array.from(children.values())
+    .filter(child => !child.parentDishId)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  ordered.push(...standalone);
 
   return {
     id: createId('grocery-list'),
     mealPlanId: plan.id,
     title: 'Weekly grocery list',
     status: 'open',
-    items: Array.from(aggregate.values()).sort((a, b) => a.name.localeCompare(b.name)),
+    items: ordered,
     createdAt: new Date().toISOString(),
   };
 }
@@ -361,8 +474,10 @@ export function groceryTotals(items: GroceryItem[]): {
   purchasedTotal: number;
   remainingTotal: number;
 } {
-  const estimate = items.reduce((sum, item) => sum + item.estimatedCost, 0);
-  const purchasedTotal = items
+  // Totals are ingredient costs only. Dish parent rows carry no price.
+  const priced = items.filter(item => !item.isDishParent && !item.costUnavailable);
+  const estimate = priced.reduce((sum, item) => sum + item.estimatedCost, 0);
+  const purchasedTotal = priced
     .filter(item => item.purchased)
     .reduce((sum, item) => sum + item.estimatedCost, 0);
   return {
@@ -376,7 +491,7 @@ export function findFood(foods: FoodItem[], id: string): FoodItem | undefined {
   return foods.find(food => food.id === id);
 }
 
-export function seedFoodsFor(countryCode: 'PK' | 'IN', city: string): FoodItem[] {
+export function seedFoodsFor(countryCode: 'PK', city: string): FoodItem[] {
   return getSeedFoods(countryCode, city);
 }
 

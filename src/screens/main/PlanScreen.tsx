@@ -198,7 +198,7 @@ export default function PlanScreen() {
       <View style={styles.statsRow}>
         <StatTile
           icon="wallet-outline"
-          label={t('plan.totalCost')}
+          label={t('plan.ingredientCost')}
           value={formatMoney(weeklyCost, plan.currencyCode)}
           hint={t('common.estimated')}
           color={theme.colors.accent}
@@ -263,7 +263,7 @@ export default function PlanScreen() {
                 {formatShortDate(selectedDay.planDate)}
               </Text>
               <Text style={[styles.dayMeta, { color: theme.colors.textMuted }]}>
-                {selectedDay.targetCalories} kcal · {formatMoney(selectedDay.estimatedCost, selectedDay.currencyCode)}
+                {selectedDay.targetCalories} kcal · {t('plan.ingredientCost')}: {formatMoney(selectedDay.estimatedCost, selectedDay.currencyCode)}
               </Text>
             </View>
             <View
@@ -289,7 +289,6 @@ export default function PlanScreen() {
             <MealCard
               key={item.id}
               item={item}
-              currencyCode={selectedDay.currencyCode}
               favorite={favorites.some(f => f.mealPlanItemId === item.id)}
               onPress={() => navigation.navigate('MealDetail', { dayId: selectedDay.id, itemId: item.id })}
               onToggleComplete={() => toggleMeal(item.id, !item.completionStatus)}

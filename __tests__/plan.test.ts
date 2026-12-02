@@ -7,7 +7,7 @@ import {
   replacementCandidates,
 } from '../src/utils/plan';
 import { calculateDailyTargets } from '../src/utils/nutrition';
-import { foodCost } from '../src/utils/budget';
+import { dishCost } from '../src/constants/recipes';
 import type {
   PlanGenerationInput,
   Profile,
@@ -159,7 +159,7 @@ describe('meal replacement', () => {
     });
     expect(candidates.length).toBeGreaterThan(0);
     for (const candidate of candidates) {
-      expect(foodCost(candidate, item.quantityGrams)).toBeLessThan(item.estimatedCost);
+      expect(dishCost(candidate, item.quantityGrams, foods).cost).toBeLessThan(item.estimatedCost);
       expect(candidate.id).not.toBe(item.foodItemId);
     }
   });
@@ -203,8 +203,10 @@ describe('grocery list', () => {
     const plan = generateLocalPlan(input);
     const list = buildGroceryList(plan, foods, 'PKR');
     expect(list.items.length).toBeGreaterThan(0);
-    const ids = new Set(list.items.map(item => item.foodItemId));
-    expect(ids.size).toBe(list.items.length);
+    // One ingredient can appear under several dishes, so uniqueness is
+    // by (food, parent dish), not by food alone.
+    const keys = new Set(list.items.map(item => `${item.foodItemId}|${item.parentDishId ?? ''}`));
+    expect(keys.size).toBe(list.items.length);
     for (const item of list.items) {
       expect(item.quantityGrams).toBeGreaterThan(0);
       expect(item.estimatedCost).toBeGreaterThanOrEqual(0);

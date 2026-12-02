@@ -1,8 +1,8 @@
 export type Language = 'en' | 'ur' | 'roman-ur';
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type UnitSystem = 'metric' | 'imperial';
-export type CountryCode = 'PK' | 'IN';
-export type CurrencyCode = 'PKR' | 'INR';
+export type CountryCode = 'PK';
+export type CurrencyCode = 'PKR';
 export type Sex = 'male' | 'female' | 'other';
 export type GoalType = 'loss' | 'gain' | 'maintain';
 export type GoalMode = 'standard' | 'lean_gain' | 'recomp';
@@ -100,6 +100,8 @@ export interface MealPlanItem {
   carbs: number;
   fat: number;
   estimatedCost: number;
+  /** True when the cost could not be worked out from ingredients. */
+  costUnavailable?: boolean;
   preparationInstructions: string;
   completionStatus: boolean;
 }
@@ -171,6 +173,13 @@ export interface GroceryItem {
   estimatedCost: number;
   purchased: boolean;
   priceStale: boolean;
+  /** Dish this ingredient belongs to, when the row is a recipe child. */
+  parentDishId?: string | null;
+  parentDishName?: string | null;
+  /** True for the dish header row: weight only, never a price. */
+  isDishParent?: boolean;
+  /** True when the cost could not be worked out from ingredients. */
+  costUnavailable?: boolean;
 }
 
 export interface GroceryList {

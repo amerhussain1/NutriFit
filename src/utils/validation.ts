@@ -62,7 +62,7 @@ export const personalInfoSchema = z.object({
   sex: z.enum(['male', 'female', 'other']),
   heightCm: numberFromString('invalidNumber', 120, 230, 'heightRange'),
   weightKg: numberFromString('invalidNumber', 30, 250, 'weightRange'),
-  countryCode: z.enum(['PK', 'IN']),
+  countryCode: z.enum(['PK']),
   city: z.string().trim().min(2, 'required'),
   language: z.enum(['en', 'ur', 'roman-ur']),
   units: z.enum(['metric', 'imperial']),
@@ -121,8 +121,8 @@ export const preferencesSchema = z.object({
 export const budgetSchema = z.object({
   budgetPeriod: z.enum(['daily', 'monthly']),
   amount: positiveNumberFromString('invalidNumber', 'budgetRange'),
-  currencyCode: z.enum(['PKR', 'INR']),
-  countryCode: z.enum(['PK', 'IN']),
+  currencyCode: z.enum(['PKR']),
+  countryCode: z.enum(['PK']),
   city: z.string().trim().min(2, 'required'),
 });
 

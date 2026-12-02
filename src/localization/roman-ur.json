@@ -1,5 +1,8 @@
 {
-  "app": { "name": "NutriFit", "tagline": "Samajhdari se khayein. Local khana. Asli budget." },
+  "app": {
+    "name": "NutriFit",
+    "tagline": "Samajhdari se khayein. Local khana. Asli budget."
+  },
   "common": {
     "continue": "Jari rakhein",
     "back": "Wapas",
@@ -37,7 +40,13 @@
     "week": "Hafta",
     "month": "Mahina"
   },
-  "tabs": { "home": "Home", "plan": "Plan", "food": "Khana", "progress": "Progress", "profile": "Profile" },
+  "tabs": {
+    "home": "Home",
+    "plan": "Plan",
+    "food": "Khana",
+    "progress": "Progress",
+    "profile": "Profile"
+  },
   "auth": {
     "welcomeTitle": "Budget barhaye baghair sehatmand khayein",
     "welcomeBody": "Aap ke jism, shehar aur khane ke budget ke mutabiq desi khano ka plan.",
@@ -112,7 +121,11 @@
     "finish": "Mera plan banayein",
     "disclaimer": "NutriFit doctor ya dietitian ka badal nahi. Medical condition, pregnancy, eating disorder history ya 18 saal se kam umar mein expert se mashwara karein."
   },
-  "goal": { "loss": "Wazan kam karna", "gain": "Wazan barhana", "maintain": "Barqarar rakhna" },
+  "goal": {
+    "loss": "Wazan kam karna",
+    "gain": "Wazan barhana",
+    "maintain": "Barqarar rakhna"
+  },
   "activity": {
     "sedentary": "Baithne wala",
     "light": "Halki activity",
@@ -120,10 +133,28 @@
     "active": "Active",
     "veryActive": "Bohat zyada active"
   },
-  "diet": { "all": "Sab", "vegetarian": "Sabzi khor", "nonVegetarian": "Gosht khor", "eggetarian": "Anday khane wale", "vegan": "Vegan" },
-  "sex": { "male": "Mard", "female": "Aurat", "other": "Batana nahi chahte" },
-  "units": { "metric": "Metric", "imperial": "Imperial" },
-  "meal": { "breakfast": "Nashta", "lunch": "Dopahar ka khana", "dinner": "Raat ka khana", "snack": "Halka khana" },
+  "diet": {
+    "all": "Sab",
+    "vegetarian": "Sabzi khor",
+    "nonVegetarian": "Gosht khor",
+    "eggetarian": "Anday khane wale",
+    "vegan": "Vegan"
+  },
+  "sex": {
+    "male": "Mard",
+    "female": "Aurat",
+    "other": "Batana nahi chahte"
+  },
+  "units": {
+    "metric": "Metric",
+    "imperial": "Imperial"
+  },
+  "meal": {
+    "breakfast": "Nashta",
+    "lunch": "Dopahar ka khana",
+    "dinner": "Raat ka khana",
+    "snack": "Halka khana"
+  },
   "home": {
     "greeting": "Khush aamdeed, {{name}}",
     "subtitle": "Aaj sehatmand aur budget dost intekhab karein.",
@@ -168,7 +199,8 @@
     "priceStale": "Kuch qeemtein purane andaze hain. Local tor par verify karein.",
     "budgetWarning": "Yeh plan mukammal budget mein na aaye. Qeemtein andaze hain.",
     "day": "Din {{number}}",
-    "alternatives": "Mutabadil"
+    "alternatives": "Mutabadil",
+    "ingredientCost": "Ajzaa ki qeemat"
   },
   "replace": {
     "title": "Yeh khana replace karein",
@@ -203,7 +235,8 @@
     "noLogs": "Aaj koi khana log nahi hua.",
     "editLog": "Khane ka log tabdeel karein",
     "deleteLog": "Khane ka log delete karein",
-    "deleteLogBody": "Yeh entry aaj ke totals se hata dein?"
+    "deleteLogBody": "Yeh entry aaj ke totals se hata dein?",
+    "priceFromIngredients": "Qeemat is ke ajzaa se aati hai"
   },
   "budget": {
     "title": "Budget",
@@ -236,7 +269,10 @@
     "pending": "Baqi",
     "estimate": "Takhmeeni total",
     "remaining": "Baqi raqam",
-    "purchasedAmount": "Khareedi gayi raqam"
+    "purchasedAmount": "Khareedi gayi raqam",
+    "dish": "Dish",
+    "ingredients": "Ajzaa",
+    "priceUnavailable": "Qeemat dastiyab nahi"
   },
   "progress": {
     "title": "Progress",
@@ -282,13 +318,25 @@
     "admin": "Data management",
     "about": "NutriFit ke baare mein"
   },
-  "favorites": { "title": "Pasandeeda", "empty": "Abhi koi pasandeeda nahi", "emptyBody": "Pasandeeda khane save karein taake jald mil sakein." },
+  "favorites": {
+    "title": "Pasandeeda",
+    "empty": "Abhi koi pasandeeda nahi",
+    "emptyBody": "Pasandeeda khane save karein taake jald mil sakein."
+  },
   "admin": {
     "title": "Data management",
     "notAuthorized": "Aap ke paas admin access nahi.",
     "foods": "Khane ke records",
     "prices": "Qeemton ke records",
-    "note": "Admin actions backend authorization se enforce hoti hain."
+    "note": "Admin actions backend authorization se enforce hoti hain.",
+    "lahorePrices": "Lahore ki qeemtein — doosre shehron ki qeemtein Lahore se nikali jati hain",
+    "priceEditor": "Lahore ki qeemtein badlein",
+    "editPrice": "Qeemat badlein (Rs / kg)",
+    "savePrice": "Qeemat save karein",
+    "priceSaved": "Qeemat save ho gayi.",
+    "averagePrice": "Pakistan average",
+    "openApp": "Main app kholein",
+    "search": "Khane talash karein"
   },
   "errors": {
     "required": "Yeh field zaroori hai",

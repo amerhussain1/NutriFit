@@ -1,5 +1,8 @@
 {
-  "app": { "name": "NutriFit", "tagline": "Smart eating. Local food. Real budgets." },
+  "app": {
+    "name": "NutriFit",
+    "tagline": "Smart eating. Local food. Real budgets."
+  },
   "common": {
     "continue": "Continue",
     "back": "Back",
@@ -37,7 +40,13 @@
     "week": "Week",
     "month": "Month"
   },
-  "tabs": { "home": "Home", "plan": "Plan", "food": "Food", "progress": "Progress", "profile": "Profile" },
+  "tabs": {
+    "home": "Home",
+    "plan": "Plan",
+    "food": "Food",
+    "progress": "Progress",
+    "profile": "Profile"
+  },
   "auth": {
     "welcomeTitle": "Eat well without overspending",
     "welcomeBody": "Desi meal plans built around your body, your city and your food budget.",
@@ -112,7 +121,11 @@
     "finish": "Build my plan",
     "disclaimer": "NutriFit does not replace a doctor or dietitian. Consult a professional for medical conditions, pregnancy, eating disorder history or if you are under 18."
   },
-  "goal": { "loss": "Weight loss", "gain": "Weight gain", "maintain": "Maintain" },
+  "goal": {
+    "loss": "Weight loss",
+    "gain": "Weight gain",
+    "maintain": "Maintain"
+  },
   "activity": {
     "sedentary": "Sedentary",
     "light": "Lightly active",
@@ -120,10 +133,28 @@
     "active": "Active",
     "veryActive": "Very active"
   },
-  "diet": { "all": "All", "vegetarian": "Vegetarian", "nonVegetarian": "Non-vegetarian", "eggetarian": "Eggetarian", "vegan": "Vegan" },
-  "sex": { "male": "Male", "female": "Female", "other": "Prefer not to say" },
-  "units": { "metric": "Metric", "imperial": "Imperial" },
-  "meal": { "breakfast": "Breakfast", "lunch": "Lunch", "dinner": "Dinner", "snack": "Snack" },
+  "diet": {
+    "all": "All",
+    "vegetarian": "Vegetarian",
+    "nonVegetarian": "Non-vegetarian",
+    "eggetarian": "Eggetarian",
+    "vegan": "Vegan"
+  },
+  "sex": {
+    "male": "Male",
+    "female": "Female",
+    "other": "Prefer not to say"
+  },
+  "units": {
+    "metric": "Metric",
+    "imperial": "Imperial"
+  },
+  "meal": {
+    "breakfast": "Breakfast",
+    "lunch": "Lunch",
+    "dinner": "Dinner",
+    "snack": "Snack"
+  },
   "home": {
     "greeting": "Hi, {{name}}",
     "subtitle": "Let's make healthy and budget-friendly choices today.",
@@ -168,7 +199,8 @@
     "priceStale": "Some prices are old estimates. Verify locally.",
     "budgetWarning": "This plan may not fully fit your budget. Costs are estimates.",
     "day": "Day {{number}}",
-    "alternatives": "Alternatives"
+    "alternatives": "Alternatives",
+    "ingredientCost": "Ingredient cost"
   },
   "replace": {
     "title": "Replace this meal",
@@ -203,7 +235,8 @@
     "noLogs": "No food logged today.",
     "editLog": "Edit food log",
     "deleteLog": "Delete food log",
-    "deleteLogBody": "Remove this entry from today's totals?"
+    "deleteLogBody": "Remove this entry from today's totals?",
+    "priceFromIngredients": "Cost comes from its ingredients"
   },
   "budget": {
     "title": "Budget",
@@ -236,7 +269,10 @@
     "pending": "Pending",
     "estimate": "Estimated total",
     "remaining": "Remaining",
-    "purchasedAmount": "Purchased"
+    "purchasedAmount": "Purchased",
+    "dish": "Dish",
+    "ingredients": "Ingredients",
+    "priceUnavailable": "Price unavailable"
   },
   "progress": {
     "title": "Progress",
@@ -282,13 +318,25 @@
     "admin": "Data management",
     "about": "About NutriFit"
   },
-  "favorites": { "title": "Favorites", "empty": "No favorites yet", "emptyBody": "Save meals you enjoy to find them faster." },
+  "favorites": {
+    "title": "Favorites",
+    "empty": "No favorites yet",
+    "emptyBody": "Save meals you enjoy to find them faster."
+  },
   "admin": {
     "title": "Data management",
     "notAuthorized": "You do not have administrator access.",
     "foods": "Food records",
     "prices": "Price records",
-    "note": "Admin actions are enforced by backend authorization."
+    "note": "Admin actions are enforced by backend authorization.",
+    "lahorePrices": "Lahore prices — other cities are calculated from Lahore",
+    "priceEditor": "Edit Lahore prices",
+    "editPrice": "Edit price (Rs / kg)",
+    "savePrice": "Save price",
+    "priceSaved": "Price saved.",
+    "averagePrice": "Pakistan average",
+    "openApp": "Open main app",
+    "search": "Search foods"
   },
   "errors": {
     "required": "This field is required",

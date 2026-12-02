@@ -2,7 +2,7 @@ import { errorResponse, handleOptions, HttpError, jsonResponse, readJson } from 
 import { createUserClient, requireUser } from '../_shared/supabase.ts';
 import { loadUserContext } from '../_shared/context.ts';
 import { fetchFoods } from '../_shared/foods.ts';
-import { foodCost } from '../_shared/nutrition.ts';
+import { dishCost } from '../_shared/recipes.ts';
 import {
   buildReplacementItem,
   eligibleFoods,
@@ -94,8 +94,8 @@ Deno.serve(async req => {
       } else if (reason === 'cheaper') {
         chosen = [...candidates].sort(
           (a, b) =>
-            foodCost(a, itemContext.item.quantityGrams) -
-            foodCost(b, itemContext.item.quantityGrams),
+            dishCost(a, itemContext.item.quantityGrams, allowed).cost -
+            dishCost(b, itemContext.item.quantityGrams, allowed).cost,
         )[0];
       } else {
         chosen = candidates[0];
@@ -110,6 +110,7 @@ Deno.serve(async req => {
       food: chosen,
       planItem: itemContext.item,
       reason,
+      foods: allowed,
     });
 
     await updatePlanItem(client, itemContext.itemId, replacement);

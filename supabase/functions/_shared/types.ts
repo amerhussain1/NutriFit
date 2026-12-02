@@ -1,5 +1,5 @@
-export type CountryCode = 'PK' | 'IN';
-export type CurrencyCode = 'PKR' | 'INR';
+export type CountryCode = 'PK';
+export type CurrencyCode = 'PKR';
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export type DietType = 'all' | 'vegetarian' | 'non_vegetarian' | 'eggetarian' | 'vegan';
 export type GoalType = 'loss' | 'gain' | 'maintain';
@@ -100,6 +100,8 @@ export interface PlanItemDraft {
   carbs: number;
   fat: number;
   estimatedCost: number;
+  /** True when the dish has no recipe, so its cost is unknown. */
+  costUnavailable?: boolean;
   preparationInstructions: string;
   completionStatus: boolean;
 }

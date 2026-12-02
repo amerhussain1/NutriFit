@@ -22,6 +22,8 @@ interface DataState extends AppStateSnapshot {
   busy: boolean;
   demo: boolean;
   initialized: boolean;
+  /** True when the signed-in user is in admin_users. */
+  isAdmin: boolean;
 }
 
 const initialState: DataState = {
@@ -41,6 +43,7 @@ const initialState: DataState = {
   busy: false,
   demo: false,
   initialized: false,
+  isAdmin: false,
 };
 
 export const loadUserData = createAsyncThunk(
@@ -56,10 +59,14 @@ export const loadUserData = createAsyncThunk(
       const snapshotWithWeight = seeded
         ? { ...snapshot, weightLogs: [...snapshot.weightLogs, seeded] }
         : snapshot;
-      const foods = snapshotWithWeight.profile
-        ? await api.fetchFoods(snapshotWithWeight.profile)
-        : [];
-      return { snapshot: snapshotWithWeight, foods, demo: userId === 'demo-user' };
+      // An admin may have no profile (they never onboard); they still
+      // need the catalogue to edit prices, priced for Lahore.
+      const foodsProfile =
+        snapshotWithWeight.profile ??
+        ({ countryCode: 'PK', city: 'Lahore' } as Profile);
+      const foods = await api.fetchFoods(foodsProfile);
+      const isAdmin = await api.isAdmin(userId);
+      return { snapshot: snapshotWithWeight, foods, demo: userId === 'demo-user', isAdmin };
     } catch (error) {
       return rejectWithValue((error as Error).message);
     }
@@ -353,6 +360,33 @@ export const markGroceryPurchased = createAsyncThunk(
   },
 );
 
+export const reloadFoods = createAsyncThunk(
+  'data/reloadFoods',
+  async (params: { userId: string; profile: Profile }, { rejectWithValue }) => {
+    try {
+      return await api.fetchFoods(params.profile);
+    } catch (error) {
+      return rejectWithValue((error as Error).message);
+    }
+  },
+);
+
+export const updateFoodPrice = createAsyncThunk(
+  'data/updateFoodPrice',
+  async (
+    params: { userId: string; foodItemId: string; pricePerKg: number; profile: Profile },
+    { rejectWithValue },
+  ) => {
+    try {
+      await api.updateFoodPrice(params.userId, params.foodItemId, params.pricePerKg);
+      // Reload so the dashboard (and the app) shows the new price at once.
+      return await api.fetchFoods(params.profile);
+    } catch (error) {
+      return rejectWithValue((error as Error).message);
+    }
+  },
+);
+
 const dataSlice = createSlice({
   name: 'data',
   initialState,
@@ -380,6 +414,7 @@ const dataSlice = createSlice({
         Object.assign(state, action.payload.snapshot);
         state.foods = action.payload.foods;
         state.demo = action.payload.demo;
+        state.isAdmin = action.payload.isAdmin;
         state.status = 'ready';
         state.initialized = true;
       })
@@ -471,6 +506,20 @@ const dataSlice = createSlice({
       })
       .addCase(markGroceryPurchased.fulfilled, (state, action) => {
         state.groceryList = action.payload;
+      })
+      .addCase(reloadFoods.fulfilled, (state, action) => {
+        state.foods = action.payload;
+      })
+      .addCase(updateFoodPrice.fulfilled, (state, action) => {
+        state.foods = action.payload;
+        state.busy = false;
+      })
+      .addCase(updateFoodPrice.pending, state => {
+        state.busy = true;
+      })
+      .addCase(updateFoodPrice.rejected, (state, action) => {
+        state.busy = false;
+        state.error = (action.payload as string) ?? 'errors.unknown';
       });
   },
 });

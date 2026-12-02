@@ -70,8 +70,10 @@ uses the absence of a profile to decide whether to show the onboarding flow.
 
 ## 5. Seed the food catalogue
 
-The seed contains 48 foods, 48 servings and 768 city price estimates for the
-supported Pakistani and Indian cities. It is generated from
+The seed contains 79 foods (48 dishes and simple foods plus 31 raw
+ingredients), 79 servings and 632 city price estimates (79 foods x 8
+cities) for the supported Pakistani cities. Lahore prices are the source
+of truth; other cities are derived from Lahore. It is generated from
 `src/constants/foodSeed.ts` by `npm run seed:catalogue`.
 
 Apply it once after the migrations:

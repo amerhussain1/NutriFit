@@ -4,8 +4,16 @@ import type { AppStateSnapshot, AuthUser } from '../../types';
 const STATE_KEY = 'nutrifit.local.state.v1';
 const DEMO_USER_KEY = 'nutrifit.local.demo-user.v1';
 
+export interface LocalPriceOverride {
+  pricePerKg: number;
+  source: string;
+  observedAt: string;
+}
+
 export interface LocalState extends AppStateSnapshot {
   demoUser: AuthUser | null;
+  /** Admin price edits in demo mode, keyed by food id. */
+  localPriceOverrides?: Record<string, LocalPriceOverride>;
 }
 
 export const emptyLocalState: LocalState = {

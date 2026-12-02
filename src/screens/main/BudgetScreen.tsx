@@ -18,9 +18,11 @@ import {
   planTotalCost,
   weeklyGroceryEstimate,
 } from '../../utils/budget';
+import { isIngredientFood } from '../../constants/recipes';
 import { isFoodAllowed } from '../../utils/plan';
 import { formatDate, formatMoney } from '../../utils/format';
 import { useAppTheme } from '../../theme';
+import type { CurrencyCode } from '../../types';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Budget'>;
@@ -70,6 +72,7 @@ export default function BudgetScreen({ navigation }: Props) {
     return foods
       .filter(
         food =>
+          isIngredientFood(food) &&
           food.pricePerKg > 0 &&
           !isPriceStale(food) &&
           !planFoodIds.has(food.id) &&
@@ -79,7 +82,7 @@ export default function BudgetScreen({ navigation }: Props) {
       .slice(0, 5);
   }, [foods, planFoodIds, preferences]);
 
-  const currencyCode = budget?.currencyCode ?? (profile?.countryCode === 'IN' ? 'INR' : 'PKR');
+  const currencyCode: CurrencyCode = budget?.currencyCode ?? 'PKR';
 
   if (!budget) {
     return (

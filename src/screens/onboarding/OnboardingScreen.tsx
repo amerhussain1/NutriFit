@@ -111,7 +111,7 @@ const initialPersonal: PersonalForm = {
   heightInches: '7',
   weightLb: '154',
   countryCode: 'PK',
-  city: 'Karachi',
+  city: 'Lahore',
   language: 'en',
   units: 'metric',
 };
@@ -731,7 +731,6 @@ export default function OnboardingScreen() {
             value={personal.countryCode}
             options={[
               { value: 'PK', label: 'Pakistan' },
-              { value: 'IN', label: 'India' },
             ]}
             onChange={value => changeCountry(value as CountryCode)}
           />

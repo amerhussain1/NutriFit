@@ -14,7 +14,6 @@ import {
   markMealCompleted,
   toggleFavorite,
 } from '../../store/slices/dataSlice';
-import { formatMoney } from '../../utils/format';
 import { isPriceStale } from '../../utils/budget';
 import { useAppTheme } from '../../theme';
 import type { RootStackParamList } from '../../navigation/types';
@@ -81,9 +80,6 @@ export default function MealDetailScreen({ navigation, route }: Props) {
           </View>
           <View style={styles.headText}>
             <Text style={[styles.calories, { color: theme.colors.text }]}>{item.calories} kcal</Text>
-            <Text style={[styles.cost, { color: theme.colors.textMuted }]}>
-              {t('plan.cost')}: {formatMoney(item.estimatedCost, day.currencyCode)} ({t('common.estimated')})
-            </Text>
           </View>
           <Button
             title={favorite ? t('plan.unfavorite') : t('plan.favorite')}

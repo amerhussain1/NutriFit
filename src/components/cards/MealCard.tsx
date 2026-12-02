@@ -4,11 +4,9 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import type { MealPlanItem } from '../../types';
 import { useAppTheme } from '../../theme';
-import { formatMoney } from '../../utils/format';
 
 type Props = {
   item: MealPlanItem;
-  currencyCode: 'PKR' | 'INR';
   favorite?: boolean;
   loading?: boolean;
   isLoading?: boolean;
@@ -29,7 +27,6 @@ const mealIcons: Record<string, string> = {
 
 export default function MealCard({
   item,
-  currencyCode,
   favorite,
   loading = false,
   isLoading = false,
@@ -75,7 +72,7 @@ export default function MealCard({
           {item.foodName}
         </Text>
         <Text style={[styles.meta, { color: theme.colors.textMuted }]}>
-          {item.quantityGrams}g · {item.calories} kcal · {formatMoney(item.estimatedCost, currencyCode)}
+          {item.quantityGrams}g · {item.calories} kcal
         </Text>
       </View>
       <View style={styles.actions}>

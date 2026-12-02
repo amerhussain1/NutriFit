@@ -113,7 +113,7 @@ export default function GroceryScreen({ navigation }: Props) {
           </View>
 
           {groceryList.items.map(item => (
-            <Card key={item.id} style={styles.item} onPress={() => togglePurchased(item)}>
+            <Card key={item.id} style={StyleSheet.flatten([styles.item, item.parentDishId ? styles.childItem : undefined])} onPress={() => togglePurchased(item)}>
               <View style={styles.itemRow}>
                 <View
                   style={[
@@ -140,7 +140,19 @@ export default function GroceryScreen({ navigation }: Props) {
                     {item.name}
                   </Text>
                   <Text style={[styles.itemMeta, { color: theme.colors.textMuted }]}>
-                    {formatQuantity(item.quantityGrams)} · {formatMoney(item.estimatedCost, plan.currencyCode)}
+                    {item.isDishParent ? (
+                      <>
+                        {t('grocery.dish')} · {formatQuantity(item.quantityGrams)}
+                        {item.costUnavailable ? ` · ${t('grocery.priceUnavailable')}` : ''}
+                      </>
+                    ) : (
+                      <>
+                        {formatQuantity(item.quantityGrams)}
+                        {item.costUnavailable
+                          ? ` · ${t('grocery.priceUnavailable')}`
+                          : ` · ${formatMoney(item.estimatedCost, plan.currencyCode)}`}
+                      </>
+                    )}
                   </Text>
                 </View>
                 <View style={styles.itemAction}>
@@ -182,6 +194,7 @@ const styles = StyleSheet.create({
   amountText: { fontSize: 12, fontWeight: '700', flexShrink: 1 },
   warningText: { fontSize: 10, fontWeight: '600', marginLeft: 6, flex: 1 },
   listHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 20, marginBottom: 8 },
+  childItem: { marginLeft: 24, borderLeftWidth: 2 },
   listTitle: { fontSize: 16, fontWeight: '800', flex: 1, flexShrink: 1 },
   item: { marginBottom: 8, paddingVertical: 10, paddingHorizontal: 12 },
   itemRow: { flexDirection: 'row', alignItems: 'center' },

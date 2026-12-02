@@ -10,7 +10,6 @@ import EmptyState from '../../components/common/EmptyState';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { replacePlanMeal } from '../../store/slices/dataSlice';
-import { formatMoney } from '../../utils/format';
 import { replacementCandidates, replaceMealItem } from '../../utils/plan';
 import { useAppTheme } from '../../theme';
 import type { ReplacementRequest } from '../../types';
@@ -52,7 +51,6 @@ export default function ReplaceMealScreen({ navigation, route }: Props) {
       preferences: preferences ?? undefined,
     })
       .map(food => ({ food, preview: replaceMealItem(item, food, reason) }))
-      .sort((a, b) => a.preview.estimatedCost - b.preview.estimatedCost)
       .slice(0, 12);
   }, [plan, item, reason, foods, preferences]);
 
@@ -120,8 +118,7 @@ export default function ReplaceMealScreen({ navigation, route }: Props) {
         </Card>
       ) : (
         candidates.map(({ food, preview }) => {
-          const savings = item.estimatedCost - preview.estimatedCost;
-          return (
+              return (
             <Pressable
               key={food.id}
               disabled={busy}
@@ -138,19 +135,10 @@ export default function ReplaceMealScreen({ navigation, route }: Props) {
               <View style={styles.candidateBody}>
                 <Text style={[styles.candidateName, { color: theme.colors.text }]}>{food.nameEn}</Text>
                 <Text style={[styles.candidateMeta, { color: theme.colors.textMuted }]}>
-                  {preview.calories} kcal · {preview.protein}g {t('home.protein')} ·{' '}
-                  {formatMoney(preview.estimatedCost, plan.currencyCode)}
+                  {preview.calories} kcal · {preview.protein}g {t('home.protein')}
                 </Text>
               </View>
-              {savings > 0 ? (
-                <View style={[styles.savings, { backgroundColor: theme.colors.successSoft }]}>
-                  <Text style={[styles.savingsText, { color: theme.colors.success }]}>
-                    -{formatMoney(savings, plan.currencyCode)}
-                  </Text>
-                </View>
-              ) : (
-                <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
-              )}
+              <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
             </Pressable>
           );
         })

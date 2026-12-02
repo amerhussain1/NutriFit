@@ -11,7 +11,7 @@ import SelectField from '../../components/forms/SelectField';
 import EmptyState from '../../components/common/EmptyState';
 import { CITIES, LANGUAGES, SEX_OPTIONS } from '../../constants/options';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
-import { saveProfileData } from '../../store/slices/dataSlice';
+import { reloadFoods, saveProfileData } from '../../store/slices/dataSlice';
 import { setLanguage, setUnits } from '../../store/slices/settingsSlice';
 import { personalInfoSchema } from '../../utils/validation';
 import { bmi, isUnderweightBmi } from '../../utils/nutrition';
@@ -36,7 +36,7 @@ export default function EditProfileScreen({ navigation }: Props) {
   const [dateOfBirth, setDateOfBirth] = useState(profile?.dateOfBirth ?? '1995-01-01');
   const [sex, setSex] = useState<Sex>(profile?.sex ?? 'other');
   const [countryCode, setCountryCode] = useState<CountryCode>(profile?.countryCode ?? 'PK');
-  const [city, setCity] = useState(profile?.city ?? 'Karachi');
+  const [city, setCity] = useState(profile?.city ?? 'Lahore');
   const [language, setLocalLanguage] = useState<Language>(profile?.language ?? 'en');
   const [units, setLocalUnits] = useState<UnitSystem>(profile?.units ?? 'metric');
   const [heightCm, setHeightCm] = useState(String(profile?.heightCm ?? 170));
@@ -130,6 +130,11 @@ export default function EditProfileScreen({ navigation }: Props) {
       ).unwrap();
       dispatch(setUnits(units));
       dispatch(setLanguage(language));
+      // A city change must reload prices for the new city; the old
+      // city's prices must never be used for a new plan.
+      await dispatch(
+        reloadFoods({ userId, profile: { ...profile, countryCode, city, language, units } as typeof profile }),
+      );
       Alert.alert(t('common.save'));
       navigation.goBack();
     } catch {
@@ -184,7 +189,6 @@ export default function EditProfileScreen({ navigation }: Props) {
         value={countryCode}
         options={[
           { value: 'PK', label: 'Pakistan' },
-          { value: 'IN', label: 'India' },
         ]}
         onChange={value => {
           const next = value as CountryCode;

@@ -11,6 +11,7 @@ import EmptyState from '../../components/common/EmptyState';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { saveBudgetData } from '../../store/slices/dataSlice';
 import { budgetSchema } from '../../utils/validation';
+import type { CurrencyCode } from '../../types';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EditBudget'>;
@@ -35,7 +36,7 @@ export default function EditBudgetScreen({ navigation }: Props) {
     );
   }
 
-  const currencyCode = budget?.currencyCode ?? (profile.countryCode === 'IN' ? 'INR' : 'PKR');
+  const currencyCode: CurrencyCode = budget?.currencyCode ?? 'PKR';
 
   const save = async () => {
     const parsed = budgetSchema.safeParse({

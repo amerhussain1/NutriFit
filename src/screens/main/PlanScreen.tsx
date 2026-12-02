@@ -19,7 +19,7 @@ import {
   toggleFavorite,
 } from '../../store/slices/dataSlice';
 import { fetchFoods } from '../../services/data/api';
-import { calculateDailyTargets } from '../../utils/nutrition';
+import { calculateDailyTargets, bmi, isUnderweightBmi } from '../../utils/nutrition';
 import { formatMoney, formatShortDate, toDateKey } from '../../utils/format';
 import { isPriceStale } from '../../utils/budget';
 import { useAppTheme } from '../../theme';
@@ -73,6 +73,10 @@ export default function PlanScreen() {
 
   const generate = async () => {
     if (!profile || !goal || !preferences || !budget || !targets) {
+      return;
+    }
+    if (goal.goalType === 'loss' && isUnderweightBmi(bmi(profile.weightKg, profile.heightCm))) {
+      Alert.alert(t('common.error'), t('errors.unsafeWeightLoss'));
       return;
     }
     try {

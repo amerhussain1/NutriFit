@@ -17,6 +17,7 @@ import EditGoalScreen from '../screens/profile/EditGoalScreen';
 import EditBudgetScreen from '../screens/profile/EditBudgetScreen';
 import EditPreferencesScreen from '../screens/profile/EditPreferencesScreen';
 import BootScreen from '../components/common/BootScreen';
+import { ActivityIndicator, View } from 'react-native';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { loadUserData } from '../store/slices/dataSlice';
 import { useAppTheme } from '../theme';
@@ -72,7 +73,18 @@ export default function RootNavigator() {
       return <BootScreen error={data.error ?? 'errors.network'} onRetry={retry} />;
     }
     if (booting) {
-      return <BootScreen />;
+      return (
+        <View
+          style={{
+            flex: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: theme.colors.background,
+          }}
+        >
+          <ActivityIndicator color={theme.colors.primary} size="large" />
+        </View>
+      );
     }
     if (auth.status !== 'authenticated') {
       return (

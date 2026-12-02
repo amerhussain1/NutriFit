@@ -9,10 +9,26 @@ import Button from '../../components/common/Button';
 import SelectField from '../../components/forms/SelectField';
 import EmptyState from '../../components/common/EmptyState';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
-import { saveGoalData } from '../../store/slices/dataSlice';
+import {
+  createPlan,
+  loadUserData,
+  saveGoalData,
+  saveProfileData,
+} from '../../store/slices/dataSlice';
 import { goalSchema } from '../../utils/validation';
+import {
+  CONTINUE_WITH_LEAN_GAIN,
+  OVERWEIGHT_WEIGHT_GAIN_MESSAGE,
+  SWITCH_TO_WEIGHT_LOSS,
+  TARGET_WEIGHT_GAIN_MESSAGE,
+  TARGET_WEIGHT_LOSS_MESSAGE,
+  UNDERWEIGHT_WEIGHT_LOSS_MESSAGE,
+  validateGoalSafety,
+} from '../../utils/goalValidation';
+import { calculateDailyTargets, bmi } from '../../utils/nutrition';
+import { fetchFoods } from '../../services/data/api';
 import { useAppTheme } from '../../theme';
-import type { ActivityLevel, GoalType } from '../../types';
+import type { ActivityLevel, GoalType, Profile } from '../../types';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EditGoal'>;
@@ -21,12 +37,19 @@ export default function EditGoalScreen({ navigation }: Props) {
   const theme = useAppTheme();
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { goal, profile } = useAppSelector(state => state.data);
+  const { goal, profile, preferences, budget, foods } = useAppSelector(state => state.data);
   const session = useAppSelector(state => state.auth.session);
   const userId = session?.user.id ?? 'demo-user';
+
   const [goalType, setGoalType] = useState<GoalType>(goal?.goalType ?? 'maintain');
   const [targetWeight, setTargetWeight] = useState(String(goal?.targetWeightKg ?? profile?.weightKg ?? 70));
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(goal?.activityLevel ?? 'moderate');
+  const [weightKg, setWeightKg] = useState(String(profile?.weightKg ?? 70));
+  const [heightCm, setHeightCm] = useState(String(profile?.heightCm ?? 170));
+  const [goalMode, setGoalMode] = useState(goal?.goalMode ?? 'standard');
+  const [overweightGainConfirmed, setOverweightGainConfirmed] = useState(
+    goal?.goalMode === 'lean_gain' || goal?.goalMode === 'recomp',
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -39,26 +62,103 @@ export default function EditGoalScreen({ navigation }: Props) {
     );
   }
 
+  const currentWeight = Number(weightKg) || profile.weightKg;
+  const currentHeight = Number(heightCm) || profile.heightCm;
+  const bmiValue = bmi(currentWeight, currentHeight);
+  const unsafeWeightLoss = bmiValue <= 18.5;
+
+  const showOverweightWarning = () => {
+    Alert.alert(t('common.warning'), OVERWEIGHT_WEIGHT_GAIN_MESSAGE, [
+      {
+        text: SWITCH_TO_WEIGHT_LOSS,
+        onPress: () => {
+          setGoalType('loss');
+          setTargetWeight(String(Math.round(currentWeight * 0.92)));
+          setGoalMode('standard');
+          setOverweightGainConfirmed(false);
+        },
+      },
+      {
+        text: CONTINUE_WITH_LEAN_GAIN,
+        onPress: () => {
+          setOverweightGainConfirmed(true);
+          setGoalMode(bmiValue >= 30 ? 'recomp' : 'lean_gain');
+        },
+      },
+    ]);
+  };
+
   const save = async () => {
-    const parsed = goalSchema.safeParse({ goalType, targetWeightKg: targetWeight, activityLevel });
+    const parsed = goalSchema.safeParse({
+      goalType,
+      targetWeightKg: targetWeight,
+      activityLevel,
+      heightCm: currentHeight,
+      weightKg: currentWeight,
+    });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'errors.invalidNumber');
       return;
     }
+
+    const safety = validateGoalSafety({
+      weightKg: currentWeight,
+      heightCm: currentHeight,
+      goal: goalType,
+      targetWeightKg: targetWeight,
+      goalMode,
+      confirmedOverweightGain: overweightGainConfirmed,
+    });
+
+    if (safety.requiresConfirmation && !overweightGainConfirmed) {
+      showOverweightWarning();
+      return;
+    }
+    if (!safety.valid) {
+      setError(safety.messages[0] ?? 'errors.invalidNumber');
+      return;
+    }
+
     setError(null);
     setSaving(true);
     try {
-      await dispatch(
-        saveGoalData({
-          userId,
-          goal: {
-            goalType,
-            targetWeightKg: parsed.data.targetWeightKg,
-            activityLevel,
-            targetDate: goal?.targetDate ?? null,
-          },
-        }),
-      ).unwrap();
+      const updatedProfile: Profile = {
+        ...profile,
+        weightKg: currentWeight,
+        heightCm: currentHeight,
+        updatedAt: new Date().toISOString(),
+      };
+      await dispatch(saveProfileData({ userId, profile: updatedProfile })).unwrap();
+
+      const updatedGoal = {
+        goalType: safety.goal as GoalType,
+        targetWeightKg: safety.targetWeightKg,
+        activityLevel,
+        targetDate: goal?.targetDate ?? null,
+        goalMode: safety.goalMode,
+        bmi: safety.bmiValue,
+      };
+      await dispatch(saveGoalData({ userId, goal: updatedGoal })).unwrap();
+
+      const targets = calculateDailyTargets(updatedProfile, updatedGoal);
+      let catalogue = foods ?? [];
+      if (catalogue.length === 0) {
+        catalogue = await fetchFoods(updatedProfile);
+      }
+      if (preferences && budget) {
+        await dispatch(
+          createPlan({
+            userId,
+            profile: updatedProfile,
+            goal: updatedGoal,
+            preferences,
+            budget,
+            targets,
+            foods: catalogue,
+          }),
+        ).unwrap();
+      }
+      await dispatch(loadUserData(userId)).unwrap();
       navigation.goBack();
     } catch {
       Alert.alert(t('common.error'), t('errors.unknown'));
@@ -80,19 +180,47 @@ export default function EditGoalScreen({ navigation }: Props) {
             variant={goalType === type ? 'primary' : 'outline'}
             fullWidth={false}
             style={styles.goalButton}
+            disabled={type === 'loss' && unsafeWeightLoss}
             onPress={() => {
+              if (type === 'loss' && unsafeWeightLoss) {
+                return;
+              }
               setGoalType(type);
+              setOverweightGainConfirmed(false);
+              setGoalMode('standard');
               if (type === 'loss') {
-                setTargetWeight(String(Math.round(profile.weightKg * 0.92)));
+                setTargetWeight(String(Math.round(currentWeight * 0.92)));
               } else if (type === 'gain') {
-                setTargetWeight(String(Math.round(profile.weightKg * 1.08)));
+                setTargetWeight(String(Math.round(currentWeight * 1.08)));
               } else {
-                setTargetWeight(String(Math.round(profile.weightKg)));
+                setTargetWeight(String(Math.round(currentWeight)));
               }
             }}
           />
         ))}
       </View>
+      {unsafeWeightLoss ? (
+        <Text style={[styles.warning, { color: theme.colors.warning }]}>
+          {t('errors.unsafeWeightLoss')}
+        </Text>
+      ) : null}
+      {goalType === 'gain' && bmiValue >= 25 ? (
+        <Text style={[styles.warning, { color: theme.colors.warning }]}>
+          {OVERWEIGHT_WEIGHT_GAIN_MESSAGE}
+        </Text>
+      ) : null}
+      <Input
+        label={`${t('onboarding.height')} (cm)`}
+        keyboardType="decimal-pad"
+        value={heightCm}
+        onChangeText={setHeightCm}
+      />
+      <Input
+        label={`${t('onboarding.weight')} (kg)`}
+        keyboardType="decimal-pad"
+        value={weightKg}
+        onChangeText={setWeightKg}
+      />
       <Input
         label={`${t('onboarding.targetWeight')} (kg)`}
         keyboardType="decimal-pad"
@@ -112,6 +240,11 @@ export default function EditGoalScreen({ navigation }: Props) {
         ]}
         onChange={value => setActivityLevel(value as ActivityLevel)}
       />
+      {error ? (
+        <Text style={[styles.warning, { color: theme.colors.danger }]}>
+          {t(`errors.${error}`, { defaultValue: error })}
+        </Text>
+      ) : null}
       <Button title={t('common.save')} loading={saving} onPress={save} />
     </Screen>
   );
@@ -121,4 +254,5 @@ const styles = StyleSheet.create({
   label: { fontSize: 13, fontWeight: '600', marginBottom: 8 },
   goalRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 },
   goalButton: { marginRight: 8, marginBottom: 8 },
+  warning: { marginBottom: 12, fontWeight: '600' },
 });

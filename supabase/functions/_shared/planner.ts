@@ -48,6 +48,7 @@ export function dietAllows(food: FoodItem, preferences: UserPreferences): boolea
       return tags.includes('vegetarian') || tags.includes('vegan');
     case 'eggetarian':
       return tags.includes('vegetarian') || tags.includes('vegan') || tags.includes('eggetarian');
+    case 'all':
     case 'non_vegetarian':
     default:
       return true;
@@ -413,12 +414,13 @@ export function generatePlanDraft(params: GenerateDraftParams): {
     title: `${firstName} 7-day plan`,
     startDate: dateKey(start),
     endDate: dateKey(addDays(start, 6)),
-    goalSnapshot: {
-      goalType: goal.goalType,
-      targetWeightKg: goal.targetWeightKg,
-      activityLevel: goal.activityLevel,
-      targetDate: goal.targetDate,
-    },
+     goalSnapshot: {
+       goalType: goal.goalType,
+       targetWeightKg: goal.targetWeightKg,
+       activityLevel: goal.activityLevel,
+       targetDate: goal.targetDate,
+       goalMode: goal.goalMode ?? 'standard',
+     },
     budgetSnapshot: {
       budgetPeriod: budget.budgetPeriod,
       amount: budget.amount,
@@ -431,7 +433,7 @@ export function generatePlanDraft(params: GenerateDraftParams): {
     generationMetadata: {
       source,
       sourceDetail: sourceDetail ?? null,
-      model: Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash',
+       model: Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite',
       generatedAt: new Date().toISOString(),
       targets,
       warnings,

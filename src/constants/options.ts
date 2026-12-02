@@ -37,6 +37,7 @@ export const ACTIVITY_OPTIONS: {
 ];
 
 export const DIET_OPTIONS: { value: DietType; labelKey: string }[] = [
+  { value: 'all', labelKey: 'diet.all' },
   { value: 'non_vegetarian', labelKey: 'diet.nonVegetarian' },
   { value: 'vegetarian', labelKey: 'diet.vegetarian' },
   { value: 'eggetarian', labelKey: 'diet.eggetarian' },

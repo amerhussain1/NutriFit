@@ -5,8 +5,9 @@ export type CountryCode = 'PK' | 'IN';
 export type CurrencyCode = 'PKR' | 'INR';
 export type Sex = 'male' | 'female' | 'other';
 export type GoalType = 'loss' | 'gain' | 'maintain';
+export type GoalMode = 'standard' | 'lean_gain' | 'recomp';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
-export type DietType = 'vegetarian' | 'non_vegetarian' | 'eggetarian' | 'vegan';
+export type DietType = 'all' | 'vegetarian' | 'non_vegetarian' | 'eggetarian' | 'vegan';
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export type BudgetPeriod = 'daily' | 'monthly';
 
@@ -30,6 +31,8 @@ export interface UserGoal {
   targetWeightKg: number;
   activityLevel: ActivityLevel;
   targetDate?: string | null;
+  goalMode?: GoalMode;
+  bmi?: number;
 }
 
 export interface UserPreferences {
@@ -108,6 +111,7 @@ export interface MealPlanDay {
   estimatedCost: number;
   currencyCode: CurrencyCode;
   items: MealPlanItem[];
+  originalItems?: MealPlanItem[];
 }
 
 export interface MealPlan {

@@ -59,14 +59,43 @@ export const personalInfoSchema = z.object({
   units: z.enum(['metric', 'imperial']),
 });
 
-export const goalSchema = z.object({
-  goalType: z.enum(['loss', 'gain', 'maintain']),
-  targetWeightKg: numberFromString('invalidNumber', 30, 250, 'weightRange'),
-  activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active', 'very_active']),
-});
+export const goalSchema = z
+  .object({
+    goalType: z.enum(['loss', 'gain', 'maintain']),
+    targetWeightKg: numberFromString('invalidNumber', 30, 250, 'weightRange'),
+    activityLevel: z.enum(['sedentary', 'light', 'moderate', 'active', 'very_active']),
+    heightCm: numberFromString('invalidNumber', 120, 230, 'heightRange').optional(),
+    weightKg: numberFromString('invalidNumber', 30, 250, 'weightRange').optional(),
+  })
+  .refine(
+    data => {
+      if (data.goalType === 'loss' && data.heightCm && data.weightKg) {
+        const bmiValue = data.weightKg / ((data.heightCm / 100) ** 2);
+        if (Number(bmiValue.toFixed(1)) <= 18.5) {
+          return false;
+        }
+      }
+      if (data.heightCm && data.targetWeightKg) {
+        const targetBmi = data.targetWeightKg / ((data.heightCm / 100) ** 2);
+        if (data.goalType === 'loss' && Number(targetBmi.toFixed(1)) <= 18.5) {
+          return false;
+        }
+      }
+      if (data.weightKg && data.targetWeightKg) {
+        if (data.goalType === 'loss' && !(data.targetWeightKg < data.weightKg)) {
+          return false;
+        }
+        if (data.goalType === 'gain' && !(data.targetWeightKg > data.weightKg)) {
+          return false;
+        }
+      }
+      return true;
+    },
+    { message: 'unsafeWeightLoss', path: ['goalType'] },
+  );
 
 export const preferencesSchema = z.object({
-  dietType: z.enum(['vegetarian', 'non_vegetarian', 'eggetarian', 'vegan']),
+  dietType: z.enum(['all', 'vegetarian', 'non_vegetarian', 'eggetarian', 'vegan']),
   allergies: z.array(z.string()).default([]),
   excludedIngredients: z.array(z.string()).default([]),
   dislikedFoods: z.array(z.string()).default([]),

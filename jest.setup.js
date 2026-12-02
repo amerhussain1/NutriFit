@@ -90,3 +90,15 @@ jest.mock('react-native-svg', () => {
     Stop: Mock,
   };
 });
+
+jest.mock('react-native-bootsplash', () => ({
+  __esModule: true,
+  default: { hide: jest.fn() },
+}));
+
+jest.mock('react-native-linear-gradient', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const Mock = ({ children, ...props }) => React.createElement(View, props, children);
+  return { __esModule: true, default: Mock };
+});

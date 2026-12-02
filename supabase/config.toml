@@ -41,3 +41,6 @@ verify_jwt = true
 
 [functions.delete-account]
 verify_jwt = true
+
+[functions.estimate-meal]
+verify_jwt = true

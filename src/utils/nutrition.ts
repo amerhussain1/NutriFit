@@ -3,6 +3,7 @@ import type {
   ActivityLevel,
   DailyTargets,
   FoodItem,
+  GoalMode,
   GoalType,
   NutritionTotals,
   Profile,
@@ -60,11 +61,11 @@ export function bmi(weightKg: number, heightCm: number): number {
     return 0;
   }
   const meters = heightCm / 100;
-  return weightKg / (meters * meters);
+  return Number((weightKg / (meters * meters)).toFixed(1));
 }
 
 export function bmiCategory(value: number): 'underweight' | 'normal' | 'overweight' | 'obese' {
-  if (value < 18.5) {
+  if (value <= 18.5) {
     return 'underweight';
   }
   if (value < 25) {
@@ -74,6 +75,34 @@ export function bmiCategory(value: number): 'underweight' | 'normal' | 'overweig
     return 'overweight';
   }
   return 'obese';
+}
+
+export function isUnderweightBmi(value: number): boolean {
+  return Number(value.toFixed(1)) <= 18.5;
+}
+
+export function isSafeWeightLoss(weightKg: number, heightCm: number): boolean {
+  return !isUnderweightBmi(bmi(weightKg, heightCm));
+}
+
+export function isSafeTargetWeight(
+  goalType: 'loss' | 'gain' | 'maintain',
+  currentWeightKg: number,
+  targetWeightKg: number,
+  heightCm: number,
+): boolean {
+  if (goalType === 'loss') {
+    if (!(targetWeightKg < currentWeightKg)) {
+      return false;
+    }
+    if (isUnderweightBmi(bmi(targetWeightKg, heightCm))) {
+      return false;
+    }
+  }
+  if (goalType === 'gain' && !(targetWeightKg > currentWeightKg)) {
+    return false;
+  }
+  return true;
 }
 
 export function idealWeightRange(heightCm: number): { min: number; max: number } {
@@ -115,7 +144,14 @@ export function safeCalorieTarget(params: {
   if (goal.goalType === 'loss') {
     target = Math.round(Math.max(floor, tdee - Math.min(500, tdee * 0.2)));
   } else if (goal.goalType === 'gain') {
-    target = Math.round(tdee + 300);
+    const mode = goal.goalMode ?? 'standard';
+    if (mode === 'recomp') {
+      target = tdee;
+    } else if (mode === 'lean_gain') {
+      target = Math.round(tdee + 175);
+    } else {
+      target = Math.round(tdee + 300);
+    }
   }
 
   return {
@@ -131,10 +167,21 @@ export function macroTargets(params: {
   weightKg: number;
   goalType: GoalType;
   activityLevel: ActivityLevel;
+  goalMode?: GoalMode;
 }): NutritionTotals {
-  const { calories, weightKg, goalType, activityLevel } = params;
+  const { calories, weightKg, goalType, activityLevel, goalMode } = params;
+  const mode = goalMode ?? 'standard';
+  const highProtein = mode === 'lean_gain' || mode === 'recomp';
   const proteinPerKg =
-    goalType === 'loss' ? 1.6 : goalType === 'gain' ? 1.8 : activityLevel === 'sedentary' ? 1.2 : 1.4;
+    goalType === 'loss'
+      ? 1.6
+      : goalType === 'gain'
+        ? highProtein
+          ? 2.0
+          : 1.8
+        : activityLevel === 'sedentary'
+          ? 1.2
+          : 1.4;
   const protein = Math.round(Math.min(weightKg * proteinPerKg, weightKg * 2.2));
   const fat = Math.round((calories * 0.25) / 9);
   const carbs = Math.round(Math.max(0, (calories - protein * 4 - fat * 9) / 4));
@@ -148,6 +195,7 @@ export function calculateDailyTargets(profile: Profile, goal: UserGoal): DailyTa
     weightKg: profile.weightKg,
     goalType: goal.goalType,
     activityLevel: goal.activityLevel,
+    goalMode: goal.goalMode,
   });
   const water = Math.round(
     Math.min(4000, Math.max(1500, profile.weightKg * 35)),

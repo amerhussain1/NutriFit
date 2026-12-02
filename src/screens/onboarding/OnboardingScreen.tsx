@@ -1,5 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Dimensions,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import i18n from '../../localization/i18n';
@@ -27,6 +36,7 @@ import type {
   ActivityLevel,
   CountryCode,
   DietType,
+  GoalMode,
   GoalType,
   Language,
   Profile,
@@ -37,6 +47,7 @@ import type {
   UserPreferences,
 } from '../../types';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { logout } from '../../store/slices/authSlice';
 import {
   createPlan,
   saveBudgetData,
@@ -48,10 +59,25 @@ import {
 import { setLanguage, setUnits } from '../../store/slices/settingsSlice';
 import { fetchFoods } from '../../services/data/api';
 import { budgetSchema, goalSchema, personalInfoSchema, preferencesSchema } from '../../utils/validation';
-import { calculateDailyTargets, calculateAge, bmi, safeCalorieTarget } from '../../utils/nutrition';
+import {
+  CONTINUE_WITH_LEAN_GAIN,
+  OVERWEIGHT_WEIGHT_GAIN_MESSAGE,
+  SWITCH_TO_WEIGHT_LOSS,
+  TARGET_WEIGHT_GAIN_MESSAGE,
+  TARGET_WEIGHT_LOSS_MESSAGE,
+  UNDERWEIGHT_WEIGHT_LOSS_MESSAGE,
+  validateGoalSafety,
+} from '../../utils/goalValidation';
+import { calculateDailyTargets, calculateAge, bmi, isUnderweightBmi, safeCalorieTarget } from '../../utils/nutrition';
 import { feetInchesToCm, formatHeight, formatWeight, kgToLb, lbToKg } from '../../utils/units';
 import { titleCase } from '../../utils/format';
 import { useAppTheme } from '../../theme';
+
+const { width, height } = Dimensions.get('window');
+const scale = (size: number) => (width / 375) * size;
+const verticalScale = (size: number) => (height / 812) * size;
+const moderateScale = (size: number, factor = 0.5) =>
+  size + (scale(size) - size) * factor;
 
 interface PersonalForm {
   fullName: string;
@@ -70,7 +96,7 @@ interface PersonalForm {
 
 const initialPersonal: PersonalForm = {
   fullName: '',
-  dateOfBirth: '1995-01-01',
+  dateOfBirth: '2005-10-22',
   sex: 'male',
   heightCm: '170',
   weightKg: '70',
@@ -83,6 +109,32 @@ const initialPersonal: PersonalForm = {
   units: 'metric',
 };
 
+const STEP_BADGES = [
+  'PROFILE & REGION',
+  'FITNESS GOAL',
+  'FOOD & DIET',
+  'MEAL BUDGET',
+  'YOUR BLUEPRINT',
+];
+
+const parseDobDate = (dobString: string): Date => {
+  const parts = dobString.split('-').map(Number);
+  if (parts.length === 3 && parts.every(n => !Number.isNaN(n))) {
+    const candidate = new Date(parts[0], parts[1] - 1, parts[2]);
+    if (!Number.isNaN(candidate.getTime())) {
+      return candidate;
+    }
+  }
+  return new Date(1995, 0, 1);
+};
+
+const formatLocalDate = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export default function OnboardingScreen() {
   const theme = useAppTheme();
   const { t } = useTranslation();
@@ -90,11 +142,14 @@ export default function OnboardingScreen() {
   const session = useAppSelector(state => state.auth.session);
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [showDobPicker, setShowDobPicker] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [personal, setPersonal] = useState<PersonalForm>(initialPersonal);
   const [goalType, setGoalType] = useState<GoalType>('loss');
   const [targetWeight, setTargetWeight] = useState('65');
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>('moderate');
+  const [goalMode, setGoalMode] = useState<GoalMode>('standard');
+  const [overweightGainConfirmed, setOverweightGainConfirmed] = useState(false);
   const [dietType, setDietType] = useState<DietType>('non_vegetarian');
   const [allergies, setAllergies] = useState<string[]>([]);
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -106,6 +161,9 @@ export default function OnboardingScreen() {
 
   const totalSteps = 5;
   const currencyCode = CURRENCY_BY_COUNTRY[personal.countryCode];
+  const isDark = Boolean(theme.dark);
+  const surfaceBg = theme.colors.surface ?? (isDark ? '#18181B' : '#FFFFFF');
+  const subtlePillBg = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)';
 
   const canonicalHeight = useMemo(
     () =>
@@ -124,6 +182,15 @@ export default function OnboardingScreen() {
 
   const updatePersonal = <K extends keyof PersonalForm>(key: K, value: PersonalForm[K]) => {
     setPersonal(current => ({ ...current, [key]: value }));
+  };
+
+  const handleDobChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
+    if (Platform.OS === 'android') {
+      setShowDobPicker(false);
+    }
+    if (event.type === 'set' && selectedDate) {
+      updatePersonal('dateOfBirth', formatLocalDate(selectedDate));
+    }
   };
 
   const changeUnits = (units: UnitSystem) => {
@@ -198,17 +265,38 @@ export default function OnboardingScreen() {
       goalType,
       targetWeightKg: targetWeight,
       activityLevel,
+      heightCm: canonicalHeight,
+      weightKg: canonicalWeight,
     });
-    if (parsed.success) {
-      return {};
-    }
     const next: Record<string, string> = {};
-    parsed.error.issues.forEach(issue => {
-      const key = String(issue.path[0] ?? 'form');
-      if (!next[key]) {
-        next[key] = issue.message;
-      }
+    if (!parsed.success) {
+      parsed.error.issues.forEach(issue => {
+        const key = String(issue.path[0] ?? 'form');
+        if (!next[key]) {
+          next[key] = issue.message;
+        }
+      });
+    }
+    const safety = validateGoalSafety({
+      weightKg: canonicalWeight,
+      heightCm: canonicalHeight,
+      goal: goalType,
+      targetWeightKg: targetWeight,
+      goalMode,
+      confirmedOverweightGain: overweightGainConfirmed,
     });
+    if (safety.underweightWeightLossBlocked) {
+      next.goalType = UNDERWEIGHT_WEIGHT_LOSS_MESSAGE;
+    }
+    if (safety.overweightWeightGainWarning && !overweightGainConfirmed) {
+      next.form = OVERWEIGHT_WEIGHT_GAIN_MESSAGE;
+    }
+    if (goalType === 'gain' && !(Number(targetWeight) > canonicalWeight)) {
+      next.targetWeightKg = TARGET_WEIGHT_GAIN_MESSAGE;
+    }
+    if (goalType === 'loss' && !(Number(targetWeight) < canonicalWeight)) {
+      next.targetWeightKg = TARGET_WEIGHT_LOSS_MESSAGE;
+    }
     return next;
   };
 
@@ -249,6 +337,38 @@ export default function OnboardingScreen() {
   };
 
   const next = () => {
+    if (step === 1) {
+      const safety = validateGoalSafety({
+        weightKg: canonicalWeight,
+        heightCm: canonicalHeight,
+        goal: goalType,
+        targetWeightKg: targetWeight,
+        goalMode,
+        confirmedOverweightGain: overweightGainConfirmed,
+      });
+      if (safety.requiresConfirmation && !overweightGainConfirmed) {
+        Alert.alert('Goal safety', OVERWEIGHT_WEIGHT_GAIN_MESSAGE, [
+          {
+            text: SWITCH_TO_WEIGHT_LOSS,
+            onPress: () => {
+              setGoalType('loss');
+              setTargetWeight(String(Math.round(canonicalWeight * 0.92)));
+              setGoalMode('standard');
+              setOverweightGainConfirmed(false);
+            },
+          },
+          {
+            text: CONTINUE_WITH_LEAN_GAIN,
+            onPress: () => {
+              setOverweightGainConfirmed(true);
+              setGoalMode(safety.goalMode);
+              setStep(current => Math.min(totalSteps - 1, current + 1));
+            },
+          },
+        ]);
+        return;
+      }
+    }
     const validation =
       step === 0
         ? validatePersonal()
@@ -292,11 +412,14 @@ export default function OnboardingScreen() {
   const goal: UserGoal = useMemo(
     () => ({
       goalType,
-      targetWeightKg: Number(targetWeight) || canonicalWeight,
+      targetWeightKg:
+        goalType === 'maintain' ? canonicalWeight : Number(targetWeight) || canonicalWeight,
       activityLevel,
       targetDate: null,
+      goalMode,
+      bmi: bmi(canonicalWeight, canonicalHeight),
     }),
-    [goalType, targetWeight, activityLevel, canonicalWeight],
+    [goalType, targetWeight, activityLevel, canonicalWeight, goalMode, canonicalHeight],
   );
 
   const preferences: UserPreferences = useMemo(
@@ -332,10 +455,10 @@ export default function OnboardingScreen() {
     }
     setSaving(true);
     try {
-      dispatch(saveProfileData({ userId: session.user.id, profile }));
-      dispatch(saveGoalData({ userId: session.user.id, goal }));
-      dispatch(savePreferencesData({ userId: session.user.id, preferences }));
-      dispatch(saveBudgetData({ userId: session.user.id, budget }));
+      await dispatch(saveProfileData({ userId: session.user.id, profile })).unwrap();
+      await dispatch(saveGoalData({ userId: session.user.id, goal })).unwrap();
+      await dispatch(savePreferencesData({ userId: session.user.id, preferences })).unwrap();
+      await dispatch(saveBudgetData({ userId: session.user.id, budget })).unwrap();
       dispatch(setUnits(personal.units));
       const foods = await fetchFoods(profile);
       dispatch(setFoods(foods));
@@ -362,20 +485,64 @@ export default function OnboardingScreen() {
 
   const age = calculateAge(personal.dateOfBirth);
   const bmiValue = bmi(canonicalWeight, canonicalHeight);
+  const unsafeWeightLoss = isUnderweightBmi(bmiValue);
+  useEffect(() => {
+    if (unsafeWeightLoss && goalType === 'loss') {
+      setGoalType('maintain');
+      setTargetWeight(String(Math.round(canonicalWeight)));
+    }
+  }, [unsafeWeightLoss, goalType, canonicalWeight]);
 
   return (
     <Screen scroll keyboard>
-      <View style={styles.top}>
+      {/* Top Progress Header */}
+      <View
+        style={[
+          styles.top,
+          {
+            backgroundColor: surfaceBg,
+            borderColor: theme.colors.border,
+          },
+        ]}
+      >
         <View style={styles.brandRow}>
+          {step === 0 ? (
+            <Pressable
+              onPress={() => dispatch(logout())}
+              style={[styles.backIcon, { backgroundColor: subtlePillBg }]}
+              hitSlop={8}
+            >
+              <Ionicons name="arrow-back" size={20} color={theme.colors.text} />
+            </Pressable>
+          ) : null}
           <View style={[styles.brandIcon, { backgroundColor: theme.colors.primarySoft }]}>
-            <Ionicons name="leaf" size={20} color={theme.colors.primary} />
+            <Ionicons name="leaf" size={18} color={theme.colors.primary} />
           </View>
           <Text style={[styles.brand, { color: theme.colors.text }]}>{t('app.name')}</Text>
-          <Text style={[styles.step, { color: theme.colors.textMuted }]}>
-            {t('onboarding.step', { current: step + 1, total: totalSteps })}
-          </Text>
+          <View style={[styles.stepPill, { backgroundColor: subtlePillBg }]}>
+            <Text style={[styles.step, { color: theme.colors.textMuted }]}>
+              {t('onboarding.step', { current: step + 1, total: totalSteps })}
+            </Text>
+          </View>
         </View>
         <ProgressBar value={step + 1} max={totalSteps} height={6} />
+      </View>
+
+      {/* Step Context Badge */}
+      <View style={styles.badgeRow}>
+        <View
+          style={[
+            styles.stepBadge,
+            {
+              backgroundColor: theme.colors.primarySoft,
+              borderColor: `${theme.colors.primary}35`,
+            },
+          ]}
+        >
+          <Text style={[styles.stepBadgeText, { color: theme.colors.primary }]}>
+            {STEP_BADGES[step]}
+          </Text>
+        </View>
       </View>
 
       {step === 0 ? (
@@ -389,15 +556,75 @@ export default function OnboardingScreen() {
             onChangeText={v => updatePersonal('fullName', v)}
             error={errorText('fullName')}
           />
-          <Input
-            label={t('onboarding.dateOfBirth')}
-            icon="calendar-outline"
-            value={personal.dateOfBirth}
-            onChangeText={v => updatePersonal('dateOfBirth', v)}
-            placeholder="1995-01-01"
-            error={errorText('dateOfBirth')}
-            suffix={age > 0 ? `${age} ${t('common.years')}` : undefined}
-          />
+
+          {/* Responsive Date of Birth Calendar Picker */}
+          <View style={styles.dobBlock}>
+            <Text style={[styles.fieldLabel, { color: theme.colors.textMuted }]}>
+              {t('onboarding.dateOfBirth')}
+            </Text>
+            <Pressable
+              onPress={() => setShowDobPicker(true)}
+              style={({ pressed }) => [
+                styles.dobField,
+                {
+                  backgroundColor: surfaceBg,
+                  borderColor: errorText('dateOfBirth')
+                    ? theme.colors.danger
+                    : showDobPicker
+                      ? theme.colors.primary
+                      : theme.colors.border,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name="calendar-outline"
+                size={20}
+                color={theme.colors.primary}
+              />
+              <Text
+                style={[
+                  styles.dobValue,
+                  {
+                    color: personal.dateOfBirth
+                      ? theme.colors.text
+                      : theme.colors.textMuted,
+                  },
+                ]}
+              >
+                {personal.dateOfBirth || 'YYYY-MM-DD'}
+              </Text>
+              {age > 0 ? (
+                <View style={[styles.ageBadge, { backgroundColor: theme.colors.primarySoft }]}>
+                  <Text style={[styles.ageBadgeText, { color: theme.colors.primary }]}>
+                    {`${age} ${t('common.years')}`}
+                  </Text>
+                </View>
+              ) : null}
+              <Ionicons
+                name="chevron-down"
+                size={18}
+                color={theme.colors.textMuted}
+              />
+            </Pressable>
+            {errorText('dateOfBirth') ? (
+              <Text style={[styles.formError, { color: theme.colors.danger }]}>
+                {errorText('dateOfBirth')}
+              </Text>
+            ) : null}
+
+            {showDobPicker ? (
+              <DateTimePicker
+                value={parseDobDate(personal.dateOfBirth)}
+                mode="date"
+                display={Platform.OS === 'ios' ? 'spinner' : 'calendar'}
+                maximumDate={new Date()}
+                minimumDate={new Date(1920, 0, 1)}
+                onChange={handleDobChange}
+              />
+            ) : null}
+          </View>
+
           <SelectField
             label={t('onboarding.sex')}
             value={personal.sex}
@@ -470,7 +697,6 @@ export default function OnboardingScreen() {
             value={personal.countryCode}
             options={[
               { value: 'PK', label: 'Pakistan' },
-              { value: 'IN', label: 'India' },
             ]}
             onChange={value => changeCountry(value as CountryCode)}
           />
@@ -487,9 +713,12 @@ export default function OnboardingScreen() {
             options={LANGUAGES.map(l => ({ value: l.value, label: l.label }))}
             onChange={value => changeLanguage(value as Language)}
           />
-          <Text style={[styles.helper, { color: theme.colors.textMuted }]}>
-            {formatHeight(canonicalHeight, personal.units)} · {formatWeight(canonicalWeight, personal.units)}
-          </Text>
+          <View style={[styles.metricStrip, { backgroundColor: subtlePillBg, borderColor: theme.colors.border }]}>
+            <Ionicons name="fitness-outline" size={16} color={theme.colors.primary} />
+            <Text style={[styles.helper, { color: theme.colors.textMuted }]}>
+              {formatHeight(canonicalHeight, personal.units)} · {formatWeight(canonicalWeight, personal.units)}
+            </Text>
+          </View>
         </View>
       ) : null}
 
@@ -504,7 +733,12 @@ export default function OnboardingScreen() {
                 <Pressable
                   key={option.value}
                   onPress={() => {
+                    if (option.value === 'loss' && unsafeWeightLoss) {
+                      return;
+                    }
                     setGoalType(option.value);
+                    setOverweightGainConfirmed(false);
+                    setGoalMode('standard');
                     if (option.value === 'loss') {
                       setTargetWeight(String(Math.round(canonicalWeight * 0.92)));
                     } else if (option.value === 'gain') {
@@ -516,16 +750,28 @@ export default function OnboardingScreen() {
                   style={[
                     styles.goalCard,
                     {
-                      backgroundColor: active ? theme.colors.primarySoft : theme.colors.surface,
+                      backgroundColor: active ? theme.colors.primarySoft : surfaceBg,
                       borderColor: active ? theme.colors.primary : theme.colors.border,
+                      opacity: option.value === 'loss' && unsafeWeightLoss ? 0.4 : 1,
                     },
                   ]}
                 >
-                  <Ionicons
-                    name={option.icon}
-                    size={22}
-                    color={active ? theme.colors.primary : theme.colors.textMuted}
-                  />
+                  <View
+                    style={[
+                      styles.goalIconWrap,
+                      {
+                        backgroundColor: active
+                          ? `${theme.colors.primary}22`
+                          : subtlePillBg,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={option.icon}
+                      size={20}
+                      color={active ? theme.colors.primary : theme.colors.textMuted}
+                    />
+                  </View>
                   <Text
                     style={[
                       styles.goalLabel,
@@ -538,6 +784,13 @@ export default function OnboardingScreen() {
               );
             })}
           </View>
+          {unsafeWeightLoss ? (
+            <View style={[styles.warningBox, { backgroundColor: theme.colors.warningSoft, borderColor: theme.colors.warning }]}>
+              <Text style={[styles.warningText, { color: theme.colors.warning }]}>
+                {t('onboarding.unsafeWeightLoss', { bmi: bmiValue.toFixed(1) })}
+              </Text>
+            </View>
+          ) : null}
           <Input
             label={`${t('onboarding.targetWeight')} (kg)`}
             keyboardType="decimal-pad"
@@ -622,8 +875,14 @@ export default function OnboardingScreen() {
             onChangeText={setBudgetAmount}
             error={errorText('amount')}
           />
-          <Card style={styles.budgetInfo}>
-            <Ionicons name="information-circle-outline" size={18} color={theme.colors.info} />
+          <Card
+            elevated
+            style={StyleSheet.flatten([
+              styles.summaryCard,
+              { backgroundColor: surfaceBg, borderColor: theme.colors.border },
+            ])}
+          >       
+               <Ionicons name="information-circle-outline" size={18} color={theme.colors.info} />
             <Text style={[styles.budgetText, { color: theme.colors.textMuted }]}>
               {t('budget.staleWarning')}
             </Text>
@@ -635,8 +894,14 @@ export default function OnboardingScreen() {
         <View style={styles.section}>
           <Text style={[styles.title, { color: theme.colors.text }]}>{t('onboarding.summaryTitle')}</Text>
           <Text style={[styles.body, { color: theme.colors.textMuted }]}>{t('onboarding.summaryBody')}</Text>
-          <Card elevated style={styles.summaryCard}>
-            <View style={styles.summaryRow}>
+          <Card
+            elevated
+            style={StyleSheet.flatten([
+              styles.summaryCard,
+              { backgroundColor: surfaceBg, borderColor: theme.colors.border },
+            ])}
+          >       
+               <View style={styles.summaryRow}>
               <Text style={[styles.summaryLabel, { color: theme.colors.textMuted }]}>{t('onboarding.bmi')}</Text>
               <Text style={[styles.summaryValue, { color: theme.colors.text }]}>
                 {bmiValue.toFixed(1)}
@@ -707,48 +972,240 @@ export default function OnboardingScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: { paddingTop: 14, paddingBottom: 6 },
-  brandRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  brandIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
+  top: {
+    paddingTop: verticalScale(12),
+    paddingBottom: verticalScale(12),
+    paddingHorizontal: scale(12),
+    borderRadius: scale(18),
+    borderWidth: 1,
+    marginTop: verticalScale(8),
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: verticalScale(10),
+  },
+  backIcon: {
+    width: scale(34),
+    height: scale(34),
+    borderRadius: scale(11),
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 9,
+    marginRight: scale(8),
   },
-  brand: { fontSize: 17, fontWeight: '800', flex: 1 },
-  step: { fontSize: 12, fontWeight: '600' },
-  section: { paddingTop: 20 },
-  title: { fontSize: 25, fontWeight: '800' },
-  body: { fontSize: 13, lineHeight: 19, marginTop: 5, marginBottom: 18 },
-  fieldLabel: { fontSize: 13, fontWeight: '600', marginBottom: 6 },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 },
-  row: { flexDirection: 'row' },
-  flex: { flex: 1 },
-  gap: { width: 8 },
-  helper: { fontSize: 12, fontWeight: '600', marginTop: 2 },
-  goalRow: { flexDirection: 'row', marginBottom: 16 },
+  brandIcon: {
+    width: scale(34),
+    height: scale(34),
+    borderRadius: scale(11),
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: scale(8),
+  },
+  brand: {
+    fontSize: moderateScale(16),
+    fontWeight: '800',
+    flex: 1,
+  },
+  stepPill: {
+    paddingHorizontal: scale(10),
+    paddingVertical: verticalScale(4),
+    borderRadius: scale(12),
+  },
+  step: {
+    fontSize: moderateScale(11.5),
+    fontWeight: '700',
+  },
+  badgeRow: {
+    marginTop: verticalScale(14),
+    alignItems: 'flex-start',
+  },
+  stepBadge: {
+    paddingHorizontal: scale(10),
+    paddingVertical: verticalScale(4),
+    borderRadius: scale(10),
+    borderWidth: 1,
+  },
+  stepBadgeText: {
+    fontSize: moderateScale(10.5),
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  section: {
+    paddingTop: verticalScale(10),
+  },
+  title: {
+    fontSize: moderateScale(24),
+    lineHeight: moderateScale(30),
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  body: {
+    fontSize: moderateScale(13.5),
+    lineHeight: moderateScale(19),
+    marginTop: verticalScale(6),
+    marginBottom: verticalScale(18),
+  },
+  fieldLabel: {
+    fontSize: moderateScale(13),
+    fontWeight: '600',
+    marginBottom: verticalScale(6),
+  },
+  dobBlock: {
+    marginBottom: verticalScale(12),
+  },
+  dobField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: verticalScale(48),
+    paddingHorizontal: scale(12),
+    paddingVertical: verticalScale(10),
+    borderRadius: scale(14),
+    borderWidth: 1.5,
+    gap: scale(10),
+  },
+  dobValue: {
+    flex: 1,
+    fontSize: moderateScale(14),
+    fontWeight: '600',
+  },
+  ageBadge: {
+    paddingHorizontal: scale(8),
+    paddingVertical: verticalScale(3),
+    borderRadius: scale(10),
+  },
+  ageBadgeText: {
+    fontSize: moderateScale(11.5),
+    fontWeight: '700',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: scale(8),
+    marginBottom: verticalScale(10),
+  },
+  row: {
+    flexDirection: 'row',
+  },
+  flex: {
+    flex: 1,
+  },
+  gap: {
+    width: scale(8),
+  },
+  metricStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(8),
+    paddingHorizontal: scale(12),
+    paddingVertical: verticalScale(9),
+    borderRadius: scale(12),
+    borderWidth: 1,
+    marginTop: verticalScale(6),
+  },
+  helper: {
+    fontSize: moderateScale(12),
+    fontWeight: '600',
+  },
+  goalRow: {
+    flexDirection: 'row',
+    gap: scale(8),
+    marginBottom: verticalScale(16),
+  },
   goalCard: {
     flex: 1,
     borderWidth: 1.5,
-    borderRadius: 16,
-    paddingVertical: 16,
+    borderRadius: scale(16),
+    paddingVertical: verticalScale(14),
+    paddingHorizontal: scale(6),
     alignItems: 'center',
-    marginRight: 8,
   },
-  goalLabel: { fontSize: 11, fontWeight: '700', marginTop: 6, textAlign: 'center' },
-  formError: { fontSize: 12, marginTop: 4 },
-  budgetInfo: { flexDirection: 'row', alignItems: 'center', marginTop: 10 },
-  budgetText: { flex: 1, fontSize: 11, lineHeight: 16, marginLeft: 8 },
-  summaryCard: { marginTop: 6 },
-  summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 5 },
-  summaryLabel: { fontSize: 13, fontWeight: '600' },
-  summaryValue: { fontSize: 14, fontWeight: '700' },
-  summaryValueBig: { fontSize: 19, fontWeight: '800' },
-  divider: { height: StyleSheet.hairlineWidth, marginVertical: 8 },
-  note: { fontSize: 11, lineHeight: 16, marginTop: 10, fontWeight: '600' },
-  disclaimer: { fontSize: 10, lineHeight: 15, marginTop: 14 },
-  actions: { flexDirection: 'row', alignItems: 'center', paddingTop: 26 },
-  backButton: { marginRight: 10 },
+  goalIconWrap: {
+    width: scale(38),
+    height: scale(38),
+    borderRadius: scale(12),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  goalLabel: {
+    fontSize: moderateScale(11.5),
+    fontWeight: '700',
+    marginTop: verticalScale(8),
+    textAlign: 'center',
+  },
+  formError: {
+    fontSize: moderateScale(12),
+    marginTop: verticalScale(6),
+    fontWeight: '600',
+  },
+  warningBox: {
+    borderWidth: 1,
+    borderRadius: moderateScale(12),
+    padding: moderateScale(12),
+    marginBottom: verticalScale(12),
+  },
+  warningText: {
+    fontSize: moderateScale(12),
+    fontWeight: '600',
+    lineHeight: moderateScale(17),
+  },
+  budgetInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: verticalScale(12),
+    borderWidth: 1,
+    borderRadius: scale(16),
+  },
+  budgetText: {
+    flex: 1,
+    fontSize: moderateScale(11.5),
+    lineHeight: moderateScale(16),
+    marginLeft: scale(8),
+  },
+  summaryCard: {
+    marginTop: verticalScale(6),
+    borderWidth: 1,
+    borderRadius: scale(20),
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: verticalScale(6),
+  },
+  summaryLabel: {
+    fontSize: moderateScale(13),
+    fontWeight: '600',
+  },
+  summaryValue: {
+    fontSize: moderateScale(14),
+    fontWeight: '700',
+  },
+  summaryValueBig: {
+    fontSize: moderateScale(19),
+    fontWeight: '800',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: verticalScale(8),
+  },
+  note: {
+    fontSize: moderateScale(11.5),
+    lineHeight: moderateScale(16),
+    marginTop: verticalScale(10),
+    fontWeight: '600',
+  },
+  disclaimer: {
+    fontSize: moderateScale(10.5),
+    lineHeight: moderateScale(15),
+    marginTop: verticalScale(14),
+  },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: verticalScale(24),
+    paddingBottom: verticalScale(12),
+  },
+  backButton: {
+    marginRight: scale(10),
+  },
 });

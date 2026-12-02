@@ -103,6 +103,7 @@
     "summaryTitle": "آپ کے ابتدائی اعداد",
     "summaryBody": "یہ تصدیق شدہ فارمولوں پر مبنی محتاط اندازے ہیں۔",
     "bmi": "بی ایم آئی",
+    "unsafeWeightLoss": "Your BMI is {{bmi}}, at or below the underweight threshold (18.5). Weight loss is not recommended. Choose Maintain weight or Weight gain / Muscle gain, or update your height/weight if you made a typo.",
     "bmr": "بی ایم آر",
     "tdee": "روزانہ توانائی کی ضرورت",
     "calorieTarget": "کیلوری ہدف",
@@ -119,7 +120,7 @@
     "active": "سرگرم",
     "veryActive": "بہت زیادہ سرگرم"
   },
-  "diet": { "vegetarian": "سبزی خور", "nonVegetarian": "گوشت خور", "eggetarian": "انڈے کھانے والے", "vegan": "ویگن" },
+  "diet": { "all": "سب", "vegetarian": "سبزی خور", "nonVegetarian": "گوشت خور", "eggetarian": "انڈے کھانے والے", "vegan": "ویگن" },
   "sex": { "male": "مرد", "female": "عورت", "other": "بتانا نہیں چاہتے" },
   "units": { "metric": "میٹرک", "imperial": "امپیریل" },
   "meal": { "breakfast": "ناشتہ", "lunch": "دوپہر کا کھانا", "dinner": "رات کا کھانا", "snack": "ہلکا کھانا" },
@@ -144,7 +145,9 @@
     "viewPlan": "پلان دیکھیں",
     "budget": "روزانہ بجٹ",
     "spent": "تخمینی خرچ",
-    "remainingBudget": "باقی"
+    "remainingBudget": "باقی",
+    "noMealsInSlot": "اس وقت کوئی کھانا نہیں",
+    "customMealPlaceholder": "اپنا کھانا شامل کریں"
   },
   "plan": {
     "title": "آپ کا 7 دن کا پلان",
@@ -296,7 +299,8 @@
     "weightRange": "وزن 30 سے 250 کلوگرام درج کریں",
     "budgetRange": "صفر سے زیادہ بجٹ درج کریں",
     "network": "نیٹ ورک خرابی۔ کنکشن چیک کریں۔",
-    "unknown": "کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔"
+    "unknown": "کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔",
+    "unsafeWeightLoss": "Weight loss is not recommended for a BMI at or below 18.5. Choose Maintain or Weight gain."
   },
   "demo": {
     "banner": "ڈیمو موڈ — ڈیٹا صرف اسی ڈیوائس پر محفوظ ہے",

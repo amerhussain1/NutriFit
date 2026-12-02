@@ -6,6 +6,7 @@ import type {
   CountryCode,
   DailyTargets,
   DietType,
+  GoalMode,
   GoalType,
   Profile,
   Sex,
@@ -66,12 +67,14 @@ export async function loadUserContext(
   };
 
   const goalRow = goalRes.data;
-  const goal: UserGoal = {
-    goalType: ((goalRow?.goal_type ?? 'maintain') as GoalType) ?? 'maintain',
-    targetWeightKg: num(goalRow?.target_weight, profile.weightKg),
-    activityLevel: ((goalRow?.activity_level ?? 'moderate') as ActivityLevel) ?? 'moderate',
-    targetDate: goalRow?.target_date == null ? null : String(goalRow.target_date),
-  };
+   const goal: UserGoal = {
+     goalType: ((goalRow?.goal_type ?? 'maintain') as GoalType) ?? 'maintain',
+     targetWeightKg: num(goalRow?.target_weight, profile.weightKg),
+     activityLevel: ((goalRow?.activity_level ?? 'moderate') as ActivityLevel) ?? 'moderate',
+     targetDate: goalRow?.target_date == null ? null : String(goalRow.target_date),
+     goalMode: (goalRow?.goal_mode ?? 'standard') as GoalMode,
+     bmi: goalRow?.bmi != null ? num(goalRow.bmi, 0) : undefined,
+   };
 
   const prefRow = prefsRes.data;
   const preferences: UserPreferences = {

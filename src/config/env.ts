@@ -4,7 +4,7 @@ export const ENV = {
   supabaseUrl: Config.SUPABASE_URL ?? '',
   supabasePublishableKey: Config.SUPABASE_PUBLISHABLE_KEY ?? '',
   googleWebClientId: Config.GOOGLE_WEB_CLIENT_ID ?? '',
-  geminiModel: Config.GEMINI_MODEL ?? 'gemini-2.5-flash',
+  geminiModel: Config.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
 };
 
 export const isSupabaseConfigured =

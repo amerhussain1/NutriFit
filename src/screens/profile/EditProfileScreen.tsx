@@ -14,6 +14,7 @@ import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { saveProfileData } from '../../store/slices/dataSlice';
 import { setLanguage, setUnits } from '../../store/slices/settingsSlice';
 import { personalInfoSchema } from '../../utils/validation';
+import { bmi, isUnderweightBmi } from '../../utils/nutrition';
 import { feetInchesToCm, kgToLb, lbToKg } from '../../utils/units';
 import { useAppTheme } from '../../theme';
 import type { CountryCode, Language, Sex, UnitSystem } from '../../types';
@@ -25,7 +26,7 @@ export default function EditProfileScreen({ navigation }: Props) {
   const theme = useAppTheme();
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const { profile } = useAppSelector(state => state.data);
+  const { profile, goal } = useAppSelector(state => state.data);
   const session = useAppSelector(state => state.auth.session);
   const userId = session?.user.id ?? 'demo-user';
   const [saving, setSaving] = useState(false);
@@ -100,6 +101,10 @@ export default function EditProfileScreen({ navigation }: Props) {
       return;
     }
     setErrors({});
+    if (goal?.goalType === 'loss' && isUnderweightBmi(bmi(canonicalWeight, canonicalHeight))) {
+      Alert.alert(t('common.error'), t('errors.unsafeWeightLoss'));
+      return;
+    }
     setSaving(true);
     try {
       await dispatch(

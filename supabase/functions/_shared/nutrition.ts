@@ -2,6 +2,7 @@ import type {
   ActivityLevel,
   DailyTargets,
   FoodItem,
+  GoalMode,
   GoalType,
   Profile,
   Sex,
@@ -88,7 +89,14 @@ export function safeCalorieTarget(params: {
   if (goal.goalType === 'loss') {
     target = Math.round(Math.max(floor, tdee - Math.min(500, tdee * 0.2)));
   } else if (goal.goalType === 'gain') {
-    target = Math.round(tdee + 300);
+    const mode = goal.goalMode ?? 'standard';
+    if (mode === 'recomp') {
+      target = tdee;
+    } else if (mode === 'lean_gain') {
+      target = Math.round(tdee + 175);
+    } else {
+      target = Math.round(tdee + 300);
+    }
   }
 
   if (target !== tdee) {
@@ -102,13 +110,18 @@ export function macroTargets(params: {
   weightKg: number;
   goalType: GoalType;
   activityLevel: ActivityLevel;
+  goalMode?: GoalMode;
 }): { calories: number; protein: number; carbs: number; fat: number } {
-  const { calories, weightKg, goalType, activityLevel } = params;
+  const { calories, weightKg, goalType, activityLevel, goalMode } = params;
+  const mode = goalMode ?? 'standard';
+  const highProtein = mode === 'lean_gain' || mode === 'recomp';
   const proteinPerKg =
     goalType === 'loss'
       ? 1.6
       : goalType === 'gain'
-        ? 1.8
+        ? highProtein
+          ? 2.0
+          : 1.8
         : activityLevel === 'sedentary'
           ? 1.2
           : 1.4;
@@ -125,6 +138,7 @@ export function calculateDailyTargets(profile: Profile, goal: UserGoal): DailyTa
     weightKg: profile.weightKg,
     goalType: goal.goalType,
     activityLevel: goal.activityLevel,
+    goalMode: goal.goalMode,
   });
   const waterMl = Math.round(Math.min(4000, Math.max(1500, profile.weightKg * 35)));
   return { ...macros, waterMl };
@@ -147,6 +161,42 @@ export function foodCost(food: FoodItem, grams: number): number {
 export function dailyBudgetAmount(budget: UserBudget, daysInMonth = 30): number {
   const amount = Math.max(0, budget.amount);
   return budget.budgetPeriod === 'monthly' ? amount / daysInMonth : amount;
+}
+
+export function bmi(weightKg: number, heightCm: number): number {
+  if (heightCm <= 0) {
+    return 0;
+  }
+  const meters = heightCm / 100;
+  return Number((weightKg / (meters * meters)).toFixed(1));
+}
+
+export function isUnderweightBmi(value: number): boolean {
+  return Number(value.toFixed(1)) <= 18.5;
+}
+
+export function isSafeWeightLoss(weightKg: number, heightCm: number): boolean {
+  return !isUnderweightBmi(bmi(weightKg, heightCm));
+}
+
+export function isSafeTargetWeight(
+  goalType: GoalType,
+  currentWeightKg: number,
+  targetWeightKg: number,
+  heightCm: number,
+): boolean {
+  if (goalType === 'loss') {
+    if (!(targetWeightKg < currentWeightKg)) {
+      return false;
+    }
+    if (isUnderweightBmi(bmi(targetWeightKg, heightCm))) {
+      return false;
+    }
+  }
+  if (goalType === 'gain' && !(targetWeightKg > currentWeightKg)) {
+    return false;
+  }
+  return true;
 }
 
 export function isPriceStale(food: FoodItem, now = new Date()): boolean {

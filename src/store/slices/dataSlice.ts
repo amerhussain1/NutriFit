@@ -5,6 +5,7 @@ import type {
   FoodItem,
   FoodLog,
   MealPlan,
+  MealType,
   Profile,
   ReplacementRequest,
   UserBudget,
@@ -279,6 +280,40 @@ export const toggleFavorite = createAsyncThunk(
   },
 );
 
+export const addCustomMeal = createAsyncThunk(
+  'data/addCustomMeal',
+  async (
+    params: {
+      userId: string;
+      dayId: string;
+      mealType: MealType;
+      mealName: string;
+      calories: number;
+      protein: number;
+      carbs: number;
+      fat: number;
+      servingGrams: number;
+    },
+    { rejectWithValue },
+  ) => {
+    try {
+      const item = await api.addCustomPlanMeal(params.userId, {
+        dayId: params.dayId,
+        mealType: params.mealType,
+        mealName: params.mealName,
+        calories: params.calories,
+        protein: params.protein,
+        carbs: params.carbs,
+        fat: params.fat,
+        servingGrams: params.servingGrams,
+      });
+      return { dayId: params.dayId, item };
+    } catch (error) {
+      return rejectWithValue((error as Error).message);
+    }
+  },
+);
+
 export const createGroceryList = createAsyncThunk(
   'data/createGrocery',
   async (params: { userId: string; plan: MealPlan; foods: FoodItem[] }, { rejectWithValue }) => {
@@ -411,6 +446,16 @@ const dataSlice = createSlice({
         } else if (action.payload.added) {
           state.favorites = [action.payload.added, ...state.favorites];
         }
+      })
+      .addCase(addCustomMeal.fulfilled, (state, action) => {
+        if (!state.plan) {
+          return;
+        }
+        state.plan.days = state.plan.days.map(day =>
+          day.id === action.payload.dayId
+            ? { ...day, items: [...day.items, action.payload.item] }
+            : day,
+        );
       })
       .addCase(createGroceryList.fulfilled, (state, action) => {
         state.groceryList = action.payload;

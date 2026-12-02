@@ -55,6 +55,7 @@ export function dietAllows(food: FoodItem, preferences: UserPreferences): boolea
       return tags.includes('vegetarian') || tags.includes('vegan');
     case 'eggetarian':
       return tags.includes('vegetarian') || tags.includes('vegan') || tags.includes('eggetarian');
+    case 'all':
     case 'non_vegetarian':
     default:
       return true;

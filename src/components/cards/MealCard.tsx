@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import type { MealPlanItem } from '../../types';
@@ -10,6 +10,11 @@ type Props = {
   item: MealPlanItem;
   currencyCode: 'PKR' | 'INR';
   favorite?: boolean;
+  loading?: boolean;
+  isLoading?: boolean;
+  busy?: boolean;
+  updating?: boolean;
+  isUpdating?: boolean;
   onPress?: () => void;
   onToggleComplete?: () => void;
   onFavorite?: () => void;
@@ -26,21 +31,27 @@ export default function MealCard({
   item,
   currencyCode,
   favorite,
+  loading = false,
+  isLoading = false,
+  busy = false,
+  updating = false,
+  isUpdating = false,
   onPress,
   onToggleComplete,
   onFavorite,
 }: Props) {
   const theme = useAppTheme();
   const { t } = useTranslation();
+  const isBusy = loading || isLoading || busy || updating || isUpdating;
   return (
     <Pressable
-      onPress={onPress}
+      onPress={isBusy ? undefined : onPress}
       style={({ pressed }) => [
         styles.card,
         {
           backgroundColor: theme.colors.surface,
           borderColor: item.completionStatus ? theme.colors.success : theme.colors.border,
-          opacity: pressed ? 0.9 : 1,
+          opacity: isBusy ? 0.55 : pressed ? 0.9 : 1,
         },
       ]}
     >
@@ -69,7 +80,7 @@ export default function MealCard({
       </View>
       <View style={styles.actions}>
         {onToggleComplete ? (
-          <Pressable onPress={onToggleComplete} hitSlop={8} style={styles.action}>
+          <Pressable onPress={isBusy ? undefined : onToggleComplete} hitSlop={8} style={styles.action}>
             <Ionicons
               name={item.completionStatus ? 'checkmark-circle' : 'ellipse-outline'}
               size={22}
@@ -78,7 +89,7 @@ export default function MealCard({
           </Pressable>
         ) : null}
         {onFavorite ? (
-          <Pressable onPress={onFavorite} hitSlop={8} style={styles.action}>
+          <Pressable onPress={isBusy ? undefined : onFavorite} hitSlop={8} style={styles.action}>
             <Ionicons
               name={favorite ? 'heart' : 'heart-outline'}
               size={20}
@@ -87,6 +98,9 @@ export default function MealCard({
           </Pressable>
         ) : null}
       </View>
+      {isBusy ? (
+        <ActivityIndicator size="small" color={theme.colors.primary} style={styles.loading} />
+      ) : null}
     </Pressable>
   );
 }
@@ -113,4 +127,5 @@ const styles = StyleSheet.create({
   meta: { fontSize: 11, marginTop: 3 },
   actions: { flexDirection: 'row', alignItems: 'center' },
   action: { padding: 4, marginLeft: 2 },
+  loading: { position: 'absolute', right: 12, top: 12 },
 });

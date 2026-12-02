@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import { useNavigation } from '@react-navigation/native';
@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import Screen from '../../components/common/Screen';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import Input from '../../components/common/Input';
 import Avatar from '../../components/common/Avatar';
 import DemoBanner from '../../components/common/DemoBanner';
 import SectionHeader from '../../components/common/SectionHeader';
@@ -19,6 +20,9 @@ import EmptyState from '../../components/common/EmptyState';
 import ErrorBanner from '../../components/common/ErrorBanner';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import {
+  addCustomMeal,
+  addFoodLog,
+  loadUserData,
   addWater,
   createPlan,
   markMealCompleted,
@@ -27,8 +31,8 @@ import {
   setFoods,
   toggleFavorite,
 } from '../../store/slices/dataSlice';
-import { fetchFoods } from '../../services/data/api';
-import { calculateDailyTargets } from '../../utils/nutrition';
+import { adjustTodayPlan, estimateMeal, fetchFoods } from '../../services/data/api';
+import { calculateDailyTargets, bmi, isUnderweightBmi } from '../../utils/nutrition';
 import { formatMoney, isSameDay, toDateKey } from '../../utils/format';
 import { formatWeight } from '../../utils/units';
 import { useAppTheme } from '../../theme';
@@ -52,9 +56,14 @@ export default function HomeScreen() {
     demo,
     busy,
     error,
+    status,
   } = useAppSelector(state => state.data);
   const session = useAppSelector(state => state.auth.session);
   const userId = session?.user.id ?? 'demo-user';
+
+  const [customMealText, setCustomMealText] = useState<Record<string, string>>({});
+  const [addingMealType, setAddingMealType] = useState<string | null>(null);
+  const [updatingMealId, setUpdatingMealId] = useState<string | null>(null);
 
   const targets = useMemo(
     () => (profile && goal ? calculateDailyTargets(profile, goal) : null),
@@ -98,6 +107,10 @@ export default function HomeScreen() {
     if (!profile || !goal || !preferences || !budget || !targets) {
       return;
     }
+    if (goal.goalType === 'loss' && isUnderweightBmi(bmi(profile.weightKg, profile.heightCm))) {
+      Alert.alert(t('common.error'), t('errors.unsafeWeightLoss'));
+      return;
+    }
     try {
       let catalogue = foods;
       if (catalogue.length === 0) {
@@ -120,11 +133,88 @@ export default function HomeScreen() {
     }
   };
 
-  const toggleMeal = (itemId: string, completed: boolean) => {
+  const handleAddCustomMeal = async (mealType: string) => {
+    const name = (customMealText[mealType] ?? '').trim();
+    if (!name || !todayPlan) {
+      return;
+    }
+     setAddingMealType(mealType);
+     try {
+       const estimate = await estimateMeal(name, profile?.language ?? 'en', userId);
+       const customCount = (todayPlan?.items ?? []).filter(item => item.foodItemId === '').length;
+       const currentCalories = (todayPlan?.items ?? []).reduce((sum, item) => sum + item.calories, 0);
+       if (estimate.calories <= 0 || estimate.calories > 1500) {
+         throw new Error(t('errors.mealTooLarge'));
+       }
+       if (customCount >= 8) {
+         throw new Error(t('errors.tooManyCustomMeals'));
+       }
+       if (targets && currentCalories + estimate.calories > targets.calories * 1.5) {
+         throw new Error(t('errors.exceedsDailyLimit'));
+       }
+       await dispatch(
+         addCustomMeal({
+           userId,
+           dayId: todayPlan.id,
+           mealType: mealType as any,
+           mealName: name,
+           calories: estimate.calories,
+           protein: estimate.protein,
+           carbs: estimate.carbs,
+           fat: estimate.fat,
+           servingGrams: estimate.servingGrams,
+         }),
+       ).unwrap();
+       await dispatch(loadUserData(userId)).unwrap();
+       setCustomMealText(current => ({ ...current, [mealType]: '' }));
+    } catch (error) {
+      Alert.alert(t('common.error'), (error as Error).message || t('errors.unknown'));
+    } finally {
+      setAddingMealType(null);
+    }
+  };
+
+  const toggleMeal = async (itemId: string, completed: boolean) => {
     if (!plan) {
       return;
     }
-    dispatch(markMealCompleted({ userId, plan, itemId, completed }));
+    setUpdatingMealId(itemId);
+    try {
+      await dispatch(markMealCompleted({ userId, plan, itemId, completed })).unwrap();
+      const item = todayPlan?.items.find(entry => entry.id === itemId);
+      if (!item) {
+        return;
+      }
+      if (completed) {
+        await dispatch(
+          addFoodLog({
+            userId,
+            log: {
+              foodItemId: item.foodItemId,
+              foodName: item.foodName,
+              consumedAt: new Date().toISOString(),
+              mealType: item.mealType,
+              quantityGrams: item.quantityGrams,
+              calories: item.calories,
+              protein: item.protein,
+              carbs: item.carbs,
+              fat: item.fat,
+            },
+          }),
+        ).unwrap();
+      } else {
+        const log = foodLogs.find(
+          entry => entry.foodName === item.foodName && entry.mealType === item.mealType && entry.calories === item.calories,
+        );
+        if (log) {
+          await dispatch(removeFoodLog({ userId, id: log.id })).unwrap();
+        }
+      }
+      await adjustTodayPlan(userId, plan, itemId, completed);
+      await dispatch(loadUserData(userId)).unwrap();
+    } finally {
+      setUpdatingMealId(null);
+    }
   };
 
   const isFavorite = (itemId: string) => favorites.some(f => f.mealPlanItemId === itemId);
@@ -152,7 +242,8 @@ export default function HomeScreen() {
   };
 
   return (
-    <Screen scroll>
+    <View style={{ flex: 1 }}>
+      <Screen scroll>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Avatar name={profile?.fullName} size={46} />
@@ -276,19 +367,63 @@ export default function HomeScreen() {
         </Card>
       ) : (
         <>
-          {todayPlan?.items.map(item => (
-            <MealCard
-              key={item.id}
-              item={item}
-              currencyCode={todayPlan.currencyCode}
-              favorite={isFavorite(item.id)}
-              onPress={() => navigation.navigate('MealDetail', { dayId: todayPlan.id, itemId: item.id })}
-              onToggleComplete={() => toggleMeal(item.id, !item.completionStatus)}
-              onFavorite={() => handleFavorite(item)}
-            />
-          ))}
-          <Button
-            title={t('home.generatePlan')}
+          <Card style={styles.mealsCard}>
+          {(['breakfast', 'lunch', 'dinner', 'snack'] as const).map(mealType => {
+            const items = (todayPlan?.items ?? []).filter(item => item.mealType === mealType);
+            return (
+              <View key={mealType} style={styles.mealSection}>
+                <SectionHeader title={t(`meal.${mealType}`)} />
+                {items.length === 0 ? (
+                  <Card>
+                    <Text style={[styles.emptyMeal, { color: theme.colors.textMuted }]}>
+                      {t('home.noMealsInSlot')}
+                    </Text>
+                  </Card>
+                ) : (
+                   items.map(item => (
+                     <MealCard
+                       key={item.id}
+                       item={item}
+                       currencyCode={todayPlan!.currencyCode}
+                       favorite={isFavorite(item.id)}
+                       loading={
+                         busy ||
+                         status === 'loading' ||
+                         updatingMealId === item.id ||
+                         addingMealType === mealType
+                       }
+                       onPress={() =>
+                         navigation.navigate('MealDetail', { dayId: todayPlan!.id, itemId: item.id })
+                       }
+                       onToggleComplete={() => toggleMeal(item.id, !item.completionStatus)}
+                       onFavorite={() => handleFavorite(item)}
+                     />
+                   ))
+                )}
+                <View style={styles.customMealRow}>
+                  <View style={styles.customMealInput}>
+                    <Input
+                      placeholder={t('home.customMealPlaceholder')}
+                      value={customMealText[mealType] ?? ''}
+                      onChangeText={value =>
+                        setCustomMealText(current => ({ ...current, [mealType]: value }))
+                      }
+                    />
+                  </View>
+                  <Button
+                    title={t('common.add')}
+                    size="sm"
+                    fullWidth={false}
+                    loading={addingMealType === mealType}
+                    onPress={() => handleAddCustomMeal(mealType)}
+                  />
+                </View>
+              </View>
+            );
+           })}
+         </Card>
+         <Button
+           title={t('home.generatePlan')}
             variant="outline"
             icon="refresh-outline"
             loading={busy}
@@ -347,7 +482,8 @@ export default function HomeScreen() {
           onPress={() => navigation.navigate('Favorites')}
         />
       </View>
-    </Screen>
+      </Screen>
+    </View>
   );
 }
 
@@ -405,6 +541,11 @@ const styles = StyleSheet.create({
   waterActions: { flexDirection: 'row', alignItems: 'center', marginTop: 14 },
   waterGap: { width: 8 },
   emptyLog: { fontSize: 13, lineHeight: 19 },
+  mealSection: { marginBottom: 12 },
+  mealsCard: { marginBottom: 12, padding: 12 },
+  emptyMeal: { fontSize: 13, lineHeight: 19 },
+  customMealRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
+  customMealInput: { flex: 1, marginRight: 8 },
   quickRow: { flexDirection: 'row', justifyContent: 'space-between' },
   quick: { flex: 1, alignItems: 'center', marginHorizontal: 3 },
   quickIcon: {

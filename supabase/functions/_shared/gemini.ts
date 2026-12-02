@@ -125,7 +125,7 @@ export async function requestAiSelections(params: {
     return { selections: [], error: 'GEMINI_API_KEY is not configured' };
   }
 
-  const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
+   const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
   const prompt = buildPrompt(params);
 
   const controller = new AbortController();
@@ -219,7 +219,7 @@ export async function explainMeal(params: {
   if (!apiKey) {
     throw new HttpError(503, 'Gemini is not configured on the server.', 'gemini_not_configured');
   }
-  const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash';
+   const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
 

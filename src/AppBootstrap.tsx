@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import i18n from './localization/i18n';
 import { store } from './store';
@@ -6,7 +6,7 @@ import { useAppDispatch } from './store/hooks';
 import { hydrateSettings, setLanguage } from './store/slices/settingsSlice';
 import { initializeAuth, setSession } from './store/slices/authSlice';
 import { configureGoogleSignIn, onAuthStateChange } from './services/auth/authService';
-import BootScreen from './components/common/BootScreen';
+import AnimatedSplashScreen from './components/common/AnimatedSplashScreen';
 import type { AppSettings } from './types';
 
 const SETTINGS_KEY = 'nutrifit.settings.v1';
@@ -16,6 +16,8 @@ type Props = { children: React.ReactNode };
 export default function AppBootstrap({ children }: Props) {
   const dispatch = useAppDispatch();
   const [ready, setReady] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
+  const handleSplashEnd = useCallback(() => setSplashDone(true), []);
   const readyRef = useRef(false);
 
   useEffect(() => {
@@ -66,5 +68,12 @@ export default function AppBootstrap({ children }: Props) {
     return unsubscribe;
   }, []);
 
-  return ready ? <>{children}</> : <BootScreen />;
+  return ready && splashDone ? (
+    <>{children}</>
+  ) : (
+    <AnimatedSplashScreen
+      onAnimationEnd={handleSplashEnd}
+      isReady={ready}
+    />
+  );
 }

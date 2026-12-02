@@ -29,7 +29,6 @@ import { supabase } from '../supabase/client';
 import {
   emptyLocalState,
   loadLocalState,
-  saveLocalState,
   updateLocalState,
   type LocalState,
 } from './localStore';
@@ -260,17 +259,19 @@ export async function saveGoal(userId: string, goal: UserGoal): Promise<void> {
     return;
   }
   const client = requireClient();
-  const { error } = await client.from('user_goals').upsert(
-    {
-      user_id: userId,
-      goal_type: goal.goalType,
-      target_weight: goal.targetWeightKg,
-      target_date: goal.targetDate ?? null,
-      activity_level: goal.activityLevel,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id' },
-  );
+   const { error } = await client.from('user_goals').upsert(
+     {
+       user_id: userId,
+       goal_type: goal.goalType,
+       target_weight: goal.targetWeightKg,
+       target_date: goal.targetDate ?? null,
+       activity_level: goal.activityLevel,
+       goal_mode: goal.goalMode ?? 'standard',
+       bmi: goal.bmi ?? null,
+       updated_at: new Date().toISOString(),
+     },
+     { onConflict: 'user_id' },
+   );
   if (error) {
     throw new Error(error.message);
   }
@@ -388,14 +389,16 @@ export async function fetchSnapshot(userId: string): Promise<AppStateSnapshot> {
         .maybeSingle(),
     ]);
 
-  const goal: UserGoal | null = goalRes.data
-    ? {
-        goalType: goalRes.data.goal_type,
-        targetWeightKg: Number(goalRes.data.target_weight ?? 0),
-        activityLevel: goalRes.data.activity_level,
-        targetDate: goalRes.data.target_date,
-      }
-    : null;
+   const goal: UserGoal | null = goalRes.data
+     ? {
+         goalType: goalRes.data.goal_type,
+         targetWeightKg: Number(goalRes.data.target_weight ?? 0),
+         activityLevel: goalRes.data.activity_level,
+         targetDate: goalRes.data.target_date,
+         goalMode: goalRes.data.goal_mode ?? 'standard',
+         bmi: goalRes.data.bmi != null ? Number(goalRes.data.bmi) : undefined,
+       }
+     : null;
 
   const preferences: UserPreferences | null = prefsRes.data
     ? {
@@ -499,22 +502,43 @@ export async function generatePlan(
     foods: FoodItem[];
     startDate?: string;
   },
-): Promise<MealPlan> {
-  if (shouldUseLocal(userId)) {
-    const plan = generateLocalPlan(input);
+ ): Promise<MealPlan> {
+    if (input.goal.goalType === 'loss') {
+      const bmiValue = input.profile.weightKg / ((input.profile.heightCm / 100) ** 2);
+      if (Number(bmiValue.toFixed(1)) <= 18.5) {
+        throw new Error('errors.unsafeWeightLoss');
+      }
+      if (!(input.goal.targetWeightKg < input.profile.weightKg)) {
+        throw new Error('errors.unsafeWeightLoss');
+      }
+      const targetBmi = input.goal.targetWeightKg / ((input.profile.heightCm / 100) ** 2);
+      if (Number(targetBmi.toFixed(1)) <= 18.5) {
+        throw new Error('errors.unsafeWeightLoss');
+      }
+    }
+    if (input.goal.goalType === 'gain' && !(input.goal.targetWeightKg > input.profile.weightKg)) {
+      throw new Error('errors.unsafeWeightLoss');
+    }
+    if (shouldUseLocal(userId)) {
+      console.log('[api] generatePlan local', userId);
+      const plan = generateLocalPlan(input);
     await updateLocalState(state => ({ ...state, plan }));
     return plan;
   }
+  console.log('[api] generatePlan remote start', userId);
   const client = requireClient();
   const { data, error } = await client.functions.invoke('generate-diet-plan', {
     body: { start_date: input.startDate },
   });
   if (error) {
+    console.error('[api] generatePlan remote error', error);
     throw new Error(await functionErrorMessage(error));
   }
   if (!data?.plan) {
+    console.error('[api] generatePlan no plan', data);
     throw new Error(data?.error ?? 'Plan generation failed.');
   }
+  console.log('[api] generatePlan remote success');
   return mapPlan(data.plan);
 }
 
@@ -597,7 +621,7 @@ export async function setMealCompleted(
     await updateLocalState(state => ({ ...state, plan: next }));
     return next;
   }
-  const client = requireClient();
+   const client = requireClient();
   const { error } = await client
     .from('meal_plan_items')
     .update({ completion_status: completed, updated_at: new Date().toISOString() })
@@ -605,7 +629,15 @@ export async function setMealCompleted(
   if (error) {
     throw new Error(error.message);
   }
-  return plan;
+  return {
+    ...plan,
+    days: plan.days.map(day => ({
+      ...day,
+      items: day.items.map(item =>
+        item.id === itemId ? { ...item, completionStatus: completed } : item,
+      ),
+    })),
+  };
 }
 
 export async function addFoodLog(
@@ -886,6 +918,218 @@ export async function setGroceryItemPurchased(
   return next;
 }
 
+export async function estimateMeal(
+  mealName: string,
+  language?: string,
+  userId?: string,
+): Promise<{
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  servingGrams: number;
+  source?: string;
+}> {
+  if (!isSupabaseConfigured || !supabase || userId === 'demo-user') {
+    console.log('[api] estimateMeal fallback', mealName, userId);
+    return { calories: 300, protein: 12, carbs: 35, fat: 12, servingGrams: 250, source: 'fallback' };
+  }
+  console.log('[api] estimateMeal remote start', mealName);
+  const { data, error } = await supabase.functions.invoke('estimate-meal', {
+    body: { meal_name: mealName, language },
+  });
+  if (error) {
+    console.error('[api] estimateMeal remote error', error);
+    throw new Error(await functionErrorMessage(error));
+  }
+  if (!data) {
+    console.error('[api] estimateMeal no data');
+    throw new Error('Meal estimation failed.');
+  }
+  console.log('[api] estimateMeal remote success', data);
+  return data;
+}
+
+export async function addCustomPlanMeal(
+  userId: string,
+  params: {
+    dayId: string;
+    mealType: MealType;
+    mealName: string;
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+    servingGrams: number;
+  },
+): Promise<MealPlanItem> {
+  const item: MealPlanItem = {
+    id: `custom-${Date.now()}`,
+    foodItemId: '',
+    foodName: params.mealName,
+    mealType: params.mealType,
+    quantityGrams: params.servingGrams,
+    servingDescription: 'Custom meal',
+    calories: params.calories,
+    protein: params.protein,
+    carbs: params.carbs,
+    fat: params.fat,
+    estimatedCost: 0,
+    preparationInstructions: 'Custom meal added by user.',
+    completionStatus: false,
+  };
+  if (shouldUseLocal(userId)) {
+    await updateLocalState(state => {
+      if (!state.plan) return state;
+      const mealOrder = ['breakfast', 'lunch', 'dinner', 'snack'];
+      const addedIndex = mealOrder.indexOf(params.mealType);
+      const days = state.plan.days.map(day => {
+        if (day.id !== params.dayId) return day;
+        const target = day.targetCalories || 0;
+        const existingAdjustable = day.items.filter(
+          entry => mealOrder.indexOf(entry.mealType) > addedIndex,
+        );
+        const adjustableCalories = existingAdjustable.reduce((sum, entry) => sum + entry.calories, 0);
+        const fixedCalories =
+          day.items
+            .filter(entry => mealOrder.indexOf(entry.mealType) <= addedIndex)
+            .reduce((sum, entry) => sum + entry.calories, 0) + item.calories;
+
+        let scaledItems = day.items;
+        if (target > 0 && adjustableCalories > 0) {
+          const remaining = target - fixedCalories;
+          if (remaining > 0 && remaining < adjustableCalories) {
+            const factor = Math.max(0.5, remaining / adjustableCalories);
+            scaledItems = day.items.map(entry => {
+              if (mealOrder.indexOf(entry.mealType) <= addedIndex) return entry;
+              const grams = Math.max(20, Math.round((entry.quantityGrams * factor) / 5) * 5);
+              const ratio = entry.quantityGrams > 0 ? grams / entry.quantityGrams : factor;
+              return {
+                ...entry,
+                quantityGrams: grams,
+                servingDescription: `${grams}g`,
+                calories: Math.round(entry.calories * ratio),
+                protein: Math.round(entry.protein * ratio * 10) / 10,
+                carbs: Math.round(entry.carbs * ratio * 10) / 10,
+                fat: Math.round(entry.fat * ratio * 10) / 10,
+                estimatedCost: Math.round(entry.estimatedCost * ratio * 10) / 10,
+              };
+            });
+          }
+        }
+        return { ...day, items: [...scaledItems, item] };
+      });
+      return { ...state, plan: { ...state.plan, days } };
+    });
+    return item;
+  }
+  const client = requireClient();
+  const { data, error } = await client
+    .from('meal_plan_items')
+    .insert({
+      meal_plan_day_id: params.dayId,
+      food_item_id: null,
+      food_name: params.mealName,
+      meal_type: params.mealType,
+      quantity_grams: params.servingGrams,
+      serving_description: 'Custom meal',
+      calories: params.calories,
+      protein: params.protein,
+      carbohydrates: params.carbs,
+      fat: params.fat,
+      estimated_cost: 0,
+      preparation_instructions: 'Custom meal added by user.',
+      completion_status: false,
+    })
+    .select()
+    .single();
+  if (error || !data) {
+    throw new Error(error?.message ?? 'Could not add meal.');
+  }
+  return mapPlanItem(data);
+}
+
+export async function adjustTodayPlan(
+  userId: string,
+  plan: MealPlan,
+  completedItemId: string,
+  completed: boolean,
+): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const day = plan.days.find(d => d.items.some(item => item.id === completedItemId)) ??
+    plan.days.find(d => d.planDate === today) ??
+    plan.days[0];
+  if (!day) return;
+
+  const baseItems = (day as MealPlanDay & { originalItems?: MealPlanItem[] }).originalItems ?? day.items;
+  const completedIds = new Set(
+    day.items
+      .filter(item => item.completionStatus)
+      .map(item => item.id)
+      .filter(id => !(id === completedItemId && !completed)),
+  );
+  if (completed) completedIds.add(completedItemId);
+  else completedIds.delete(completedItemId);
+
+  const completedCalories = baseItems
+    .filter(item => completedIds.has(item.id))
+    .reduce((sum, item) => sum + item.calories, 0);
+  const uncompletedBase = baseItems.filter(item => !completedIds.has(item.id));
+  const uncompletedCalories = uncompletedBase.reduce((sum, item) => sum + item.calories, 0);
+  const remaining = Math.max(0, day.targetCalories - completedCalories);
+  const shouldScale = uncompletedCalories > 0 && remaining < uncompletedCalories;
+  const factor = shouldScale ? Math.max(0.5, remaining / uncompletedCalories) : 1;
+
+  const scaled = baseItems.map(item => {
+    if (completedIds.has(item.id)) return { ...item, completionStatus: true };
+    const grams = shouldScale ? Math.max(20, Math.round((item.quantityGrams * factor) / 5) * 5) : item.quantityGrams;
+    const ratio = item.quantityGrams > 0 ? grams / item.quantityGrams : factor;
+    return {
+      ...item,
+      quantityGrams: grams,
+      servingDescription: `${grams}g`,
+      calories: shouldScale ? Math.round(item.calories * ratio) : item.calories,
+      protein: shouldScale ? Math.round(item.protein * ratio * 10) / 10 : item.protein,
+      carbs: shouldScale ? Math.round(item.carbs * ratio * 10) / 10 : item.carbs,
+      fat: shouldScale ? Math.round(item.fat * ratio * 10) / 10 : item.fat,
+      estimatedCost: shouldScale ? Math.round(item.estimatedCost * ratio * 10) / 10 : item.estimatedCost,
+      completionStatus: false,
+    };
+  });
+
+  const nextDay = { ...day, items: scaled, originalItems: baseItems } as MealPlanDay & { originalItems?: MealPlanItem[] };
+
+  if (shouldUseLocal(userId)) {
+    await updateLocalState(state => {
+      if (!state.plan) return state;
+      const days = state.plan.days.map(d =>
+        d.id === day.id ? (nextDay as MealPlanDay) : d,
+      );
+      return { ...state, plan: { ...state.plan, days } };
+    });
+    return;
+  }
+  const client = requireClient();
+  await Promise.all(
+    scaled
+      .filter(item => !completedIds.has(item.id))
+      .map(item =>
+        client
+          .from('meal_plan_items')
+          .update({
+            quantity_grams: item.quantityGrams,
+            calories: item.calories,
+            protein: item.protein,
+            carbohydrates: item.carbs,
+            fat: item.fat,
+            estimated_cost: item.estimatedCost,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', item.id),
+      ),
+  );
+}
+
 export async function updateSettingsSnapshot(
   userId: string,
   snapshot: AppStateSnapshot,
@@ -893,8 +1137,7 @@ export async function updateSettingsSnapshot(
   if (!shouldUseLocal(userId)) {
     return;
   }
-  const state = await loadLocalState();
-  await saveLocalState({ ...emptyLocalState, ...state, ...snapshot });
+  await updateLocalState(state => ({ ...emptyLocalState, ...state, ...snapshot }));
 }
 
 export type { LocalState, BudgetPeriod, MealType };

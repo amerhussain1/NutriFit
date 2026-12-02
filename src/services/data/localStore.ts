@@ -24,6 +24,8 @@ export const emptyLocalState: LocalState = {
 
 let memoryState: LocalState = { ...emptyLocalState };
 
+let writeQueue: Promise<unknown> = Promise.resolve();
+
 export async function loadLocalState(): Promise<LocalState> {
   try {
     const raw = await AsyncStorage.getItem(STATE_KEY);
@@ -53,13 +55,31 @@ export async function saveLocalState(state: LocalState): Promise<void> {
 export async function updateLocalState(
   updater: (state: LocalState) => LocalState,
 ): Promise<LocalState> {
-  const current = await loadLocalState();
-  const next = updater(current);
-  await saveLocalState(next);
-  return next;
+  const run = async () => {
+    const current = await loadLocalState();
+    const next = updater(current);
+    await saveLocalState(next);
+    return next;
+  };
+  const result = writeQueue.then(run, run) as Promise<LocalState>;
+  writeQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 export async function setDemoUser(user: AuthUser | null): Promise<void> {
+  await writeQueue;
+  if (user) {
+    // A new demo session starts from a clean slate so stale data from a
+    // previous session cannot skip onboarding.
+    const fresh: LocalState = { ...emptyLocalState, demoUser: user };
+    memoryState = fresh;
+    await AsyncStorage.setItem(DEMO_USER_KEY, JSON.stringify(user));
+    await AsyncStorage.setItem(STATE_KEY, JSON.stringify(fresh));
+    return;
+  }
   await AsyncStorage.setItem(DEMO_USER_KEY, JSON.stringify(user));
   await updateLocalState(state => ({ ...state, demoUser: user }));
 }
@@ -74,6 +94,7 @@ export async function getDemoUser(): Promise<AuthUser | null> {
 }
 
 export async function clearLocalData(): Promise<void> {
+  await writeQueue;
   await AsyncStorage.removeMany([STATE_KEY, DEMO_USER_KEY]);
   memoryState = { ...emptyLocalState };
 }

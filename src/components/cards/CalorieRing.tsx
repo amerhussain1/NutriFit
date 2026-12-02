@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { useAppTheme } from '../../theme';
@@ -11,6 +11,8 @@ type Props = {
   remainingLabel?: string;
 };
 
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
 export default function CalorieRing({ consumed, target, size = 154, remainingLabel }: Props) {
   const theme = useAppTheme();
   const { t } = useTranslation();
@@ -19,6 +21,14 @@ export default function CalorieRing({ consumed, target, size = 154, remainingLab
   const circumference = 2 * Math.PI * radius;
   const ratio = target > 0 ? Math.min(1, Math.max(0, consumed / target)) : 0;
   const remaining = Math.max(0, Math.round(target - consumed));
+  const animatedOffset = useRef(new Animated.Value(circumference)).current;
+  useEffect(() => {
+    Animated.timing(animatedOffset, {
+      toValue: circumference * (1 - ratio),
+      duration: 900,
+      useNativeDriver: false,
+    }).start();
+  }, [animatedOffset, circumference, ratio]);
 
   return (
     <View style={{ width: size, height: size }}>
@@ -31,7 +41,7 @@ export default function CalorieRing({ consumed, target, size = 154, remainingLab
           strokeWidth={stroke}
           fill="transparent"
         />
-        <Circle
+        <AnimatedCircle
           cx={size / 2}
           cy={size / 2}
           r={radius}
@@ -39,7 +49,7 @@ export default function CalorieRing({ consumed, target, size = 154, remainingLab
           strokeWidth={stroke}
           fill="transparent"
           strokeDasharray={`${circumference} ${circumference}`}
-          strokeDashoffset={circumference * (1 - ratio)}
+          strokeDashoffset={animatedOffset}
           strokeLinecap="round"
           rotation="-90"
           origin={`${size / 2}, ${size / 2}`}

@@ -106,6 +106,7 @@ export async function signInWithGoogle(): Promise<SessionInfo> {
     throw new Error('auth.unavailable');
   }
   try {
+    await GoogleSignin.signOut().catch(() => undefined);
     await GoogleSignin.hasPlayServices();
     const response = await GoogleSignin.signIn();
     const idToken =
@@ -148,6 +149,9 @@ export async function signOut(): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     await supabase.auth.signOut();
   }
+  if (isGoogleConfigured) {
+    await GoogleSignin.signOut().catch(() => undefined);
+  }
   await setDemoUser(null);
 }
 
@@ -163,23 +167,35 @@ export async function resetPassword(email: string): Promise<void> {
 
 export async function deleteAccount(): Promise<void> {
   if (isSupabaseConfigured && supabase) {
-    const { error } = await supabase.functions.invoke('delete-account', { body: {} });
-    if (error) {
-      let message = error.message;
-      const context = (error as { context?: Response }).context;
-      if (context) {
-        try {
-          const body = await context.clone().json();
-          if (typeof body?.error === 'string') {
-            message = body.error;
-          }
-        } catch {
-          // Keep the original error message.
-        }
-      }
-      throw new Error(message);
+    let session: unknown = null;
+    try {
+      const res = await (supabase.auth as { getSession?: () => Promise<{ data?: { session?: unknown } }> })?.getSession?.();
+      session = res?.data?.session ?? null;
+    } catch {
+      session = null;
     }
-    await supabase.auth.signOut();
+    if (session) {
+      const { error } = await supabase.functions.invoke('delete-account', { body: {} });
+      if (error) {
+        let message = error.message;
+        const context = (error as { context?: Response }).context;
+        if (context) {
+          try {
+            const body = await context.clone().json();
+            if (typeof body?.error === 'string') {
+              message = body.error;
+            }
+          } catch {
+            // Keep the original error message.
+          }
+        }
+        throw new Error(message);
+      }
+      await supabase.auth.signOut().catch(() => undefined);
+    }
+  }
+  if (isGoogleConfigured) {
+    await GoogleSignin.signOut().catch(() => undefined);
   }
   await clearLocalData();
 }

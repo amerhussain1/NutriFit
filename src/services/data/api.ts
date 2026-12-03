@@ -25,6 +25,11 @@ import {
   replaceMealItem,
   replacementCandidates,
 } from '../../utils/plan';
+import { priceForCity } from '../../utils/budget';
+import {
+  TARGET_WEIGHT_GAIN_MESSAGE,
+  TARGET_WEIGHT_LOSS_MESSAGE,
+} from '../../utils/goalValidation';
 import { supabase } from '../supabase/client';
 import {
   emptyLocalState,
@@ -79,8 +84,8 @@ function mapProfile(row: Record<string, any>): Profile {
     sex: row.sex ?? 'other',
     heightCm: Number(row.height_value ?? 170),
     weightKg: Number(row.current_weight_value ?? 70),
-    countryCode: row.country_code ?? 'PK',
-    city: row.city ?? 'Karachi',
+    countryCode: 'PK',
+    city: row.city && row.country_code === 'PK' ? row.city : 'Lahore',
     language: row.preferred_language ?? 'en',
     units: row.units ?? 'metric',
     createdAt: row.created_at ?? new Date().toISOString(),
@@ -90,11 +95,16 @@ function mapProfile(row: Record<string, any>): Profile {
 
 function mapFoodRow(row: Record<string, any>, countryCode: string, city: string): FoodItem {
   const prices = Array.isArray(row.food_prices) ? row.food_prices : [];
-  const price =
-    prices.find(
-      (p: Record<string, any>) =>
-        p.city?.toLowerCase() === city.toLowerCase() && p.country_code === countryCode,
-    ) ?? prices.find((p: Record<string, any>) => p.country_code === countryCode);
+  const pkPrices = prices.filter((p: Record<string, any>) => p.country_code === 'PK');
+  const cityPrice = pkPrices.find(
+    (p: Record<string, any>) => p.city?.toLowerCase() === city.toLowerCase(),
+  );
+  const lahorePrice = pkPrices.find(
+    (p: Record<string, any>) => p.city?.toLowerCase() === 'lahore',
+  );
+  // Lahore is the source of truth. A city with no price row of its own is
+  // derived from Lahore; a legacy IN row is never used.
+  const price = cityPrice ?? lahorePrice ?? pkPrices[0];
   const servings = Array.isArray(row.food_servings) ? row.food_servings : [];
   const serving = servings[0];
 
@@ -103,12 +113,16 @@ function mapFoodRow(row: Record<string, any>, countryCode: string, city: string)
     const amount = Number(price.price_amount ?? 0);
     const quantity = Number(price.quantity_amount ?? 1) || 1;
     const unit = String(price.quantity_unit ?? 'kg').toLowerCase();
-    if (unit === 'kg' || unit === 'l') {
-      pricePerKg = (amount / quantity) * 1;
-    } else if (unit === 'g' || unit === 'ml') {
-      pricePerKg = (amount / quantity) * 1000;
-    } else {
-      pricePerKg = (amount / quantity) * 1000;
+    const basePerKg =
+      unit === 'kg' || unit === 'l'
+        ? amount / quantity
+        : unit === 'dozen'
+          ? (amount / quantity) * (1000 / 600)
+          : (amount / quantity) * 1000;
+    pricePerKg = price === cityPrice || !lahorePrice ? basePerKg : priceForCity(basePerKg, city);
+    // Derive from Lahore only when the row we used IS the Lahore row.
+    if (price === lahorePrice && city.toLowerCase() !== 'lahore') {
+      pricePerKg = priceForCity(basePerKg, city);
     }
   }
 
@@ -118,7 +132,7 @@ function mapFoodRow(row: Record<string, any>, countryCode: string, city: string)
     nameEn: row.name_en ?? row.canonical_name,
     nameUr: row.name_ur,
     nameRomanUr: row.name_roman_ur,
-    nameHi: row.name_hi,
+    nameHi: null,
     category: row.category ?? 'Other',
     dietaryTags: row.dietary_tags ?? [],
     allergenTags: row.allergen_tags ?? [],
@@ -131,7 +145,7 @@ function mapFoodRow(row: Record<string, any>, countryCode: string, city: string)
     servingName: serving?.serving_name ?? '100g',
     servingGrams: Number(serving?.grams ?? 100),
     pricePerKg: Math.round(pricePerKg * 100) / 100,
-    currencyCode: price?.currency_code ?? (countryCode === 'PK' ? 'PKR' : 'INR'),
+    currencyCode: 'PKR',
     priceSource: price?.price_source ?? 'Local price unavailable',
     priceObservedAt: price?.observed_at ?? new Date(0).toISOString(),
     priceValidUntil: price?.valid_until ?? null,
@@ -185,7 +199,7 @@ function mapPlan(row: Record<string, any>): MealPlan {
       activityLevel: row.goal_snapshot?.activityLevel ?? 'moderate',
     },
     budgetSnapshot: {
-      budgetPeriod: row.budget_snapshot?.budgetPeriod ?? 'daily',
+      budgetPeriod: 'weekly',
       amount: row.budget_snapshot?.amount ?? 0,
       currencyCode: row.currency_code ?? 'PKR',
       countryCode: 'PK',
@@ -199,19 +213,104 @@ function mapPlan(row: Record<string, any>): MealPlan {
 }
 
 export async function fetchFoods(profile: Profile): Promise<FoodItem[]> {
+  const safeProfile: Profile = {
+    ...profile,
+    countryCode: 'PK',
+    city: profile.city || 'Lahore',
+  };
   if (!isSupabaseConfigured || !supabase) {
-    return getSeedFoods(profile.countryCode, profile.city);
+    const foods = getSeedFoods('PK', safeProfile.city);
+    const overrides = (await loadLocalState()).localPriceOverrides ?? {};
+    return foods.map(food => {
+      const override = overrides[food.id];
+      return override
+        ? { ...food, pricePerKg: override.pricePerKg, priceSource: override.source, priceObservedAt: override.observedAt }
+        : food;
+    });
   }
   const { data, error } = await supabase
     .from('food_items')
     .select('*, food_servings(*), food_prices(*)')
     .eq('is_active', true)
-    .contains('country_availability', [profile.countryCode]);
+    .contains('country_availability', ['PK']);
   if (error || !data) {
-    return getSeedFoods(profile.countryCode, profile.city);
+    return getSeedFoods('PK', safeProfile.city);
   }
-  const mapped = data.map(row => mapFoodRow(row, profile.countryCode, profile.city));
+  const mapped = data.map(row => mapFoodRow(row, 'PK', safeProfile.city));
   return mapped.filter(food => food.caloriesPer100g > 0);
+}
+
+/** True when the user is in admin_users (Supabase). Demo users are never admins. */
+export async function isAdmin(userId: string): Promise<boolean> {
+  if (shouldUseLocal(userId)) {
+    return false;
+  }
+  const client = requireClient();
+  const { data, error } = await client
+    .from('admin_users')
+    .select('user_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+  return !error && Boolean(data);
+}
+
+/**
+ * Save a Lahore price for one food. Supabase: upsert the PK/Lahore row in
+ * food_prices (RLS allows this only for admins — a non-admin gets an
+ * error, never a silent success). Demo/local: store an override in
+ * AsyncStorage so the dashboard shows the new price immediately.
+ */
+export async function updateFoodPrice(
+  userId: string,
+  foodItemId: string,
+  pricePerKg: number,
+  source = 'Admin update',
+): Promise<void> {
+  if (!Number.isFinite(pricePerKg) || pricePerKg <= 0) {
+    throw new Error('Enter a price above zero.');
+  }
+  if (shouldUseLocal(userId)) {
+    await updateLocalState(state => ({
+      ...state,
+      localPriceOverrides: {
+        ...(state.localPriceOverrides ?? {}),
+        [foodItemId]: {
+          pricePerKg: Math.round(pricePerKg * 100) / 100,
+          source,
+          observedAt: new Date().toISOString(),
+        },
+      },
+    }));
+    return;
+  }
+  const client = requireClient();
+  const now = new Date();
+  const validUntil = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const { data: existing } = await client
+    .from('food_prices')
+    .select('id')
+    .eq('food_item_id', foodItemId)
+    .eq('country_code', 'PK')
+    .eq('city', 'Lahore')
+    .maybeSingle();
+  const row = {
+    food_item_id: foodItemId,
+    country_code: 'PK',
+    city: 'Lahore',
+    price_amount: Math.round(pricePerKg * 100) / 100,
+    currency_code: 'PKR',
+    quantity_amount: 1000,
+    quantity_unit: 'g',
+    price_source: source,
+    observed_at: now.toISOString(),
+    valid_until: validUntil.toISOString(),
+  };
+  const { error } = existing?.id
+    ? await client.from('food_prices').update(row).eq('id', existing.id)
+    : await client.from('food_prices').insert(row);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function fetchProfile(userId: string): Promise<Profile | null> {
@@ -414,7 +513,9 @@ export async function fetchSnapshot(userId: string): Promise<AppStateSnapshot> {
 
   const budget: UserBudget | null = budgetRes.data
     ? {
-        budgetPeriod: budgetRes.data.budget_period,
+        // Weekly-only: the migration converts stored daily/monthly
+        // amounts to weekly, so the stored period is always weekly.
+        budgetPeriod: 'weekly',
         amount: Number(budgetRes.data.amount ?? 0),
         currencyCode: budgetRes.data.currency_code,
         countryCode: budgetRes.data.country_code,
@@ -473,6 +574,10 @@ export async function fetchSnapshot(userId: string): Promise<AppStateSnapshot> {
           estimatedCost: Number(row.estimated_cost ?? 0),
           purchased: Boolean(row.purchased),
           priceStale: Boolean(row.price_stale),
+          parentDishId: row.parent_dish_id ?? null,
+          parentDishName: row.parent_dish_name ?? null,
+          isDishParent: Boolean(row.is_dish_parent),
+          costUnavailable: Boolean(row.cost_unavailable),
         })),
       }
     : null;
@@ -509,7 +614,7 @@ export async function generatePlan(
         throw new Error('errors.unsafeWeightLoss');
       }
       if (!(input.goal.targetWeightKg < input.profile.weightKg)) {
-        throw new Error('errors.unsafeWeightLoss');
+        throw new Error(TARGET_WEIGHT_LOSS_MESSAGE);
       }
       const targetBmi = input.goal.targetWeightKg / ((input.profile.heightCm / 100) ** 2);
       if (Number(targetBmi.toFixed(1)) <= 18.5) {
@@ -517,7 +622,7 @@ export async function generatePlan(
       }
     }
     if (input.goal.goalType === 'gain' && !(input.goal.targetWeightKg > input.profile.weightKg)) {
-      throw new Error('errors.unsafeWeightLoss');
+      throw new Error(TARGET_WEIGHT_GAIN_MESSAGE);
     }
     if (shouldUseLocal(userId)) {
       console.log('[api] generatePlan local', userId);
@@ -549,6 +654,7 @@ export async function replaceMeal(
   reason: ReplacementRequest['reason'],
   foods: FoodItem[],
   foodItemId?: string,
+  preferences?: UserPreferences,
 ): Promise<MealPlan> {
   if (shouldUseLocal(userId)) {
     const day = plan.days.find(d => d.items.some(item => item.id === itemId));
@@ -561,6 +667,7 @@ export async function replaceMeal(
       reason,
       foods,
       currencyCode: plan.currencyCode,
+      preferences,
     });
     const best =
       reason === 'higher_protein'
@@ -803,6 +910,25 @@ export async function addWeight(
   return { ...entry, id: data.id };
 }
 
+export async function ensureInitialWeightLog(
+  userId: string,
+  profile: Profile | null,
+  weightLogs: WeightLog[],
+): Promise<WeightLog | null> {
+  if (!profile || weightLogs.length > 0) {
+    return null;
+  }
+  const weightKg = profile.weightKg;
+  if (!Number.isFinite(weightKg) || weightKg < 30 || weightKg > 250) {
+    return null;
+  }
+  try {
+    return await addWeight(userId, weightKg);
+  } catch {
+    return null;
+  }
+}
+
 export async function toggleFavorite(
   userId: string,
   params: { foodItemId?: string; mealPlanItemId?: string; name: string; calories?: number },
@@ -851,6 +977,28 @@ export async function toggleFavorite(
   }
 }
 
+export function mapGroceryItemIds(
+  list: GroceryList,
+  rows: Array<Record<string, any>>,
+): GroceryList {
+  const idByKey = new Map<string, string>();
+  for (const row of rows) {
+    if (typeof row?.food_item_id === 'string' && typeof row?.id === 'string') {
+      idByKey.set(`${row.food_item_id}|${row.parent_dish_id ?? ''}`, row.id);
+    }
+  }
+  return {
+    ...list,
+    items: list.items.map(item => ({
+      ...item,
+      id:
+        idByKey.get(`${item.foodItemId}|${item.parentDishId ?? ''}`) ??
+        idByKey.get(`${item.foodItemId}|`) ??
+        item.id,
+    })),
+  };
+}
+
 export async function generateGroceryList(
   userId: string,
   plan: MealPlan,
@@ -885,12 +1033,29 @@ export async function generateGroceryList(
     estimated_cost: item.estimatedCost,
     purchased: false,
     price_stale: item.priceStale,
+    parent_dish_id: item.parentDishId ?? null,
+    parent_dish_name: item.parentDishName ?? null,
+    is_dish_parent: Boolean(item.isDishParent),
+    cost_unavailable: Boolean(item.costUnavailable),
   }));
-  const { error: itemsError } = await client.from('grocery_list_items').insert(items);
+  const { data: insertedItems, error: itemsError } = await client
+    .from('grocery_list_items')
+    .insert(items)
+    .select('id, food_item_id, parent_dish_id');
   if (itemsError) {
     throw new Error(itemsError.message);
   }
-  return { ...list, id: inserted.id };
+  if (insertedItems && insertedItems.length === items.length) {
+    return { ...list, id: inserted.id, items: mapGroceryItemIds(list, insertedItems).items };
+  }
+  const { data: refetched, error: refetchError } = await client
+    .from('grocery_list_items')
+    .select('id, food_item_id, parent_dish_id')
+    .eq('grocery_list_id', inserted.id);
+  if (refetchError || !refetched) {
+    throw new Error(refetchError?.message ?? 'Could not load grocery list items.');
+  }
+  return { ...list, id: inserted.id, items: mapGroceryItemIds(list, refetched).items };
 }
 
 export async function setGroceryItemPurchased(
@@ -899,21 +1064,34 @@ export async function setGroceryItemPurchased(
   itemId: string,
   purchased: boolean,
 ): Promise<GroceryList> {
+  const target = list.items.find(item => item.id === itemId);
+  // Ticking a dish parent ticks all of its ingredient children too.
+  const ids = new Set([itemId]);
+  if (target?.isDishParent) {
+    for (const child of list.items) {
+      if (child.parentDishId === target.foodItemId) {
+        ids.add(child.id);
+      }
+    }
+  }
   const next = {
     ...list,
-    items: list.items.map(item => (item.id === itemId ? { ...item, purchased } : item)),
+    items: list.items.map(item => (ids.has(item.id) ? { ...item, purchased } : item)),
   };
   if (shouldUseLocal(userId)) {
     await updateLocalState(state => ({ ...state, groceryList: next }));
     return next;
   }
   const client = requireClient();
-  const { error } = await client
-    .from('grocery_list_items')
-    .update({ purchased, updated_at: new Date().toISOString() })
-    .eq('id', itemId);
-  if (error) {
-    throw new Error(error.message);
+  // One update per row (a parent tick updates its children too).
+  for (const id of ids) {
+    const { error } = await client
+      .from('grocery_list_items')
+      .update({ purchased, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) {
+      throw new Error(error.message);
+    }
   }
   return next;
 }

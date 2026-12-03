@@ -77,7 +77,7 @@ function buildPrompt(params: {
     `Start date: ${startDate}. Return days with day_index 0-6.`,
     `Daily calorie target: about ${targets.calories} kcal.`,
     `Macro targets: protein ${targets.protein} g, carbs ${targets.carbs} g, fat ${targets.fat} g.`,
-    `Budget: ${budget.budgetPeriod} budget ${budget.currencyCode} ${budget.amount}. Approximate daily allowance: ${
+    `Budget: weekly budget ${budget.currencyCode} ${budget.amount}. Approximate daily allowance: ${
       dailyBudget > 0 ? `${budget.currencyCode} ${dailyBudget.toFixed(1)}` : 'not provided'
     }.`,
     `Diet preference: ${preferences.dietType}.`,

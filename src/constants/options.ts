@@ -8,14 +8,24 @@ import type {
   Sex,
 } from '../types';
 
-export const CITIES: Record<'PK' | 'IN', string[]> = {
-  PK: ['Karachi', 'Lahore', 'Islamabad', 'Rawalpindi', 'Faisalabad', 'Multan', 'Peshawar', 'Quetta'],
-  IN: ['Delhi', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Chennai', 'Kolkata', 'Pune', 'Ahmedabad'],
+/** Pakistan only. Lahore is the main city; other cities derive from it. */
+export const PAKISTAN_CITIES = [
+  'Karachi',
+  'Lahore',
+  'Islamabad',
+  'Rawalpindi',
+  'Faisalabad',
+  'Multan',
+  'Peshawar',
+  'Quetta',
+];
+
+export const CITIES: Record<'PK', string[]> = {
+  PK: PAKISTAN_CITIES,
 };
 
-export const CURRENCY_BY_COUNTRY: Record<'PK' | 'IN', CurrencyCode> = {
+export const CURRENCY_BY_COUNTRY: Record<'PK', CurrencyCode> = {
   PK: 'PKR',
-  IN: 'INR',
 };
 
 export const GOAL_OPTIONS: { value: GoalType; labelKey: string; icon: string }[] = [

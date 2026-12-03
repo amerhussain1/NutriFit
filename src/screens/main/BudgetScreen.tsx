@@ -15,12 +15,13 @@ import {
   dailyBudgetAmount,
   foodCost,
   isPriceStale,
-  planTotalCost,
   weeklyGroceryEstimate,
 } from '../../utils/budget';
+import { isIngredientFood } from '../../constants/recipes';
 import { isFoodAllowed } from '../../utils/plan';
 import { formatDate, formatMoney } from '../../utils/format';
 import { useAppTheme } from '../../theme';
+import type { CurrencyCode } from '../../types';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Budget'>;
@@ -30,12 +31,13 @@ export default function BudgetScreen({ navigation }: Props) {
   const theme = useAppTheme();
   const { budget, plan, foods, preferences, profile } = useAppSelector(state => state.data);
 
+  // Weekly-only budget: the amount is the weekly budget, the daily
+  // allowance is weekly / 7. Over/under is judged on the week.
   const dailyBudget = budget ? dailyBudgetAmount(budget) : 0;
-  const weeklyBudget = dailyBudget * 7;
+  const weeklyBudget = budget ? budget.amount : 0;
   const plannedWeekly = plan ? weeklyGroceryEstimate(plan) : 0;
-  const plannedDaily = plan && plan.days.length > 0 ? planTotalCost(plan) / plan.days.length : 0;
-  const remainingDaily = Math.round((dailyBudget - plannedDaily) * 10) / 10;
-  const overBudget = remainingDaily < 0;
+  const remainingWeekly = Math.round((weeklyBudget - plannedWeekly) * 10) / 10;
+  const overBudget = remainingWeekly < 0;
 
   const planFoodIds = useMemo(
     () => new Set(plan?.days.flatMap(day => day.items.map(item => item.foodItemId)) ?? []),
@@ -70,6 +72,7 @@ export default function BudgetScreen({ navigation }: Props) {
     return foods
       .filter(
         food =>
+          isIngredientFood(food) &&
           food.pricePerKg > 0 &&
           !isPriceStale(food) &&
           !planFoodIds.has(food.id) &&
@@ -79,7 +82,7 @@ export default function BudgetScreen({ navigation }: Props) {
       .slice(0, 5);
   }, [foods, planFoodIds, preferences]);
 
-  const currencyCode = budget?.currencyCode ?? (profile?.countryCode === 'IN' ? 'INR' : 'PKR');
+  const currencyCode: CurrencyCode = budget?.currencyCode ?? 'PKR';
 
   if (!budget) {
     return (
@@ -118,16 +121,14 @@ export default function BudgetScreen({ navigation }: Props) {
 
       <Card elevated>
         <Text style={[styles.kicker, { color: theme.colors.textMuted }]}>
-          {budget.budgetPeriod === 'monthly' ? t('budget.monthlyBudget') : t('budget.dailyBudget')}
+          {t('budget.weeklyBudget')}
         </Text>
         <Text style={[styles.amount, { color: theme.colors.text }]}>
           {formatMoney(budget.amount, currencyCode)}
         </Text>
-        {budget.budgetPeriod === 'monthly' ? (
-          <Text style={[styles.equivalent, { color: theme.colors.textMuted }]}>
-            {formatMoney(dailyBudget, currencyCode)} {t('common.perDay')}
-          </Text>
-        ) : null}
+        <Text style={[styles.equivalent, { color: theme.colors.textMuted }]}>
+          {formatMoney(dailyBudget, currencyCode)} {t('common.perDay')}
+        </Text>
 
         <View style={styles.dividerRow}>
           <View style={styles.dividerItem}>
@@ -135,7 +136,7 @@ export default function BudgetScreen({ navigation }: Props) {
               {t('budget.spent')}
             </Text>
             <Text style={[styles.dividerValue, { color: theme.colors.text }]}>
-              {formatMoney(plannedDaily, currencyCode)}
+              {formatMoney(plannedWeekly, currencyCode)}
             </Text>
           </View>
           <View style={[styles.dividerLine, { backgroundColor: theme.colors.border }]} />
@@ -149,7 +150,7 @@ export default function BudgetScreen({ navigation }: Props) {
                 { color: overBudget ? theme.colors.danger : theme.colors.success },
               ]}
             >
-              {formatMoney(remainingDaily, currencyCode)}
+              {formatMoney(remainingWeekly, currencyCode)}
             </Text>
           </View>
         </View>

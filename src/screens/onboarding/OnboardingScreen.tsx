@@ -36,6 +36,7 @@ import type {
   ActivityLevel,
   CountryCode,
   DietType,
+  FoodItem,
   GoalMode,
   GoalType,
   Language,
@@ -49,6 +50,7 @@ import type {
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { logout } from '../../store/slices/authSlice';
 import {
+  addWeight,
   createPlan,
   saveBudgetData,
   saveGoalData,
@@ -70,7 +72,16 @@ import {
 } from '../../utils/goalValidation';
 import { calculateDailyTargets, calculateAge, bmi, isUnderweightBmi, safeCalorieTarget } from '../../utils/nutrition';
 import { feetInchesToCm, formatHeight, formatWeight, kgToLb, lbToKg } from '../../utils/units';
-import { titleCase } from '../../utils/format';
+import {
+  heightToFeetInches,
+  targetWeightDisplay,
+  targetWeightToKg,
+  targetWeightUnitLabel,
+} from '../../utils/measurements';
+import { formatMoney, titleCase } from '../../utils/format';
+import { getSeedFoods } from '../../constants/foodSeed';
+import { checkWeeklyBudget, minimumWeeklyBudget } from '../../utils/budget';
+import { isFoodAllowed } from '../../utils/plan';
 import { useAppTheme } from '../../theme';
 
 const { width, height } = Dimensions.get('window');
@@ -104,7 +115,7 @@ const initialPersonal: PersonalForm = {
   heightInches: '7',
   weightLb: '154',
   countryCode: 'PK',
-  city: 'Karachi',
+  city: 'Lahore',
   language: 'en',
   units: 'metric',
 };
@@ -156,8 +167,12 @@ export default function OnboardingScreen() {
   const [disliked, setDisliked] = useState<string[]>([]);
   const [preferred, setPreferred] = useState<string[]>([]);
   const [cooking, setCooking] = useState<string[]>([]);
-  const [budgetPeriod, setBudgetPeriod] = useState<'daily' | 'monthly'>('daily');
-  const [budgetAmount, setBudgetAmount] = useState('800');
+  // Weekly-only budget: the plan is a 7-day plan, so the user enters
+  // one weekly amount. The default (Rs 3,500/week) is above the
+  // computed minimum for a typical adult target.
+  const [budgetAmount, setBudgetAmount] = useState('3500');
+  const [budgetFoods, setBudgetFoods] = useState<FoodItem[] | null>(null);
+  const [budgetMinimumMessage, setBudgetMinimumMessage] = useState<string | null>(null);
 
   const totalSteps = 5;
   const currencyCode = CURRENCY_BY_COUNTRY[personal.countryCode];
@@ -179,6 +194,13 @@ export default function OnboardingScreen() {
         : Number(personal.weightKg),
     [personal],
   );
+  // Target weight is typed in the unit the user sees (kg in metric, lb in
+  // imperial). It used to be stored as kg whatever the user typed, so an
+  // imperial user entering 143 lb ended up with a 143 kg target.
+  const canonicalTargetWeightKg = useMemo(
+    () => targetWeightToKg(Number(targetWeight) || 0, personal.units),
+    [targetWeight, personal.units],
+  );
 
   const updatePersonal = <K extends keyof PersonalForm>(key: K, value: PersonalForm[K]) => {
     setPersonal(current => ({ ...current, [key]: value }));
@@ -199,15 +221,16 @@ export default function OnboardingScreen() {
     }
     if (units === 'imperial') {
       const cm = Number(personal.heightCm) || 170;
-      const feet = Math.floor(cm / 2.54 / 12);
-      const inches = Math.round((cm / 2.54 - feet * 12) * 10) / 10;
+      const { feet, inches } = heightToFeetInches(cm);
       setPersonal(current => ({
         ...current,
         units,
         heightFeet: String(feet),
         heightInches: String(inches),
         weightLb: String(kgToLb(Number(current.weightKg) || 70)),
+        // Keep the typed target weight the same physical weight.
       }));
+      setTargetWeight(String(targetWeightDisplay(canonicalTargetWeightKg, 'imperial')));
     } else {
       setPersonal(current => ({
         ...current,
@@ -217,6 +240,7 @@ export default function OnboardingScreen() {
         ),
         weightKg: String(lbToKg(Number(current.weightLb) || 0)),
       }));
+      setTargetWeight(String(Math.round(canonicalTargetWeightKg * 10) / 10));
     }
   };
 
@@ -263,7 +287,7 @@ export default function OnboardingScreen() {
   const validateGoal = () => {
     const parsed = goalSchema.safeParse({
       goalType,
-      targetWeightKg: targetWeight,
+      targetWeightKg: canonicalTargetWeightKg,
       activityLevel,
       heightCm: canonicalHeight,
       weightKg: canonicalWeight,
@@ -281,7 +305,7 @@ export default function OnboardingScreen() {
       weightKg: canonicalWeight,
       heightCm: canonicalHeight,
       goal: goalType,
-      targetWeightKg: targetWeight,
+      targetWeightKg: canonicalTargetWeightKg,
       goalMode,
       confirmedOverweightGain: overweightGainConfirmed,
     });
@@ -291,10 +315,10 @@ export default function OnboardingScreen() {
     if (safety.overweightWeightGainWarning && !overweightGainConfirmed) {
       next.form = OVERWEIGHT_WEIGHT_GAIN_MESSAGE;
     }
-    if (goalType === 'gain' && !(Number(targetWeight) > canonicalWeight)) {
+    if (goalType === 'gain' && !(canonicalTargetWeightKg > canonicalWeight)) {
       next.targetWeightKg = TARGET_WEIGHT_GAIN_MESSAGE;
     }
-    if (goalType === 'loss' && !(Number(targetWeight) < canonicalWeight)) {
+    if (goalType === 'loss' && !(canonicalTargetWeightKg < canonicalWeight)) {
       next.targetWeightKg = TARGET_WEIGHT_LOSS_MESSAGE;
     }
     return next;
@@ -315,25 +339,55 @@ export default function OnboardingScreen() {
       : { form: parsed.error.issues[0]?.message ?? 'errors.unknown' };
   };
 
+  // Catalogue used for the minimum-budget check: live prices when
+  // Supabase is configured, otherwise the seed catalogue. Filtered by
+  // the user's diet/allergy/dislike settings, like the planner.
+  // (A plain function, not a hook: it is only called from validation,
+  // after every memo below has been initialised.)
+  const getBudgetCatalogue = () => {
+    const catalogue = budgetFoods ?? getSeedFoods('PK', personal.city);
+    return catalogue.filter(food => isFoodAllowed(food, preferences));
+  };
+
   const validateBudget = () => {
     const parsed = budgetSchema.safeParse({
-      budgetPeriod,
+      budgetPeriod: 'weekly',
       amount: budgetAmount,
       currencyCode,
       countryCode: personal.countryCode,
       city: personal.city,
     });
-    if (parsed.success) {
-      return {};
+    if (!parsed.success) {
+      const next: Record<string, string> = {};
+      parsed.error.issues.forEach(issue => {
+        const key = String(issue.path[0] ?? 'form');
+        if (!next[key]) {
+          next[key] = issue.message;
+        }
+      });
+      return next;
     }
-    const next: Record<string, string> = {};
-    parsed.error.issues.forEach(issue => {
-      const key = String(issue.path[0] ?? 'form');
-      if (!next[key]) {
-        next[key] = issue.message;
-      }
+    // Minimum check, before the user can continue: a weekly amount
+    // below the cheapest realistic weekly cost (computed from current
+    // prices and the user's calorie/protein targets) is blocked, and
+    // missing prices block too instead of letting a low budget through.
+    const check = checkWeeklyBudget({
+      amount: Number(budgetAmount) || 0,
+      foods: getBudgetCatalogue(),
+      targets,
     });
-    return next;
+    if (check.pricesUnavailable) {
+      setBudgetMinimumMessage(t('budget.pricesUnavailable'));
+      return { amount: 'pricesUnavailable' };
+    }
+    if (!check.ok && check.minimum !== null) {
+      setBudgetMinimumMessage(
+        t('budget.belowMinimum', { amount: formatMoney(check.minimum, currencyCode) }),
+      );
+      return { amount: 'belowMinimum' };
+    }
+    setBudgetMinimumMessage(null);
+    return {};
   };
 
   const next = () => {
@@ -342,7 +396,7 @@ export default function OnboardingScreen() {
         weightKg: canonicalWeight,
         heightCm: canonicalHeight,
         goal: goalType,
-        targetWeightKg: targetWeight,
+        targetWeightKg: canonicalTargetWeightKg,
         goalMode,
         confirmedOverweightGain: overweightGainConfirmed,
       });
@@ -352,7 +406,9 @@ export default function OnboardingScreen() {
             text: SWITCH_TO_WEIGHT_LOSS,
             onPress: () => {
               setGoalType('loss');
-              setTargetWeight(String(Math.round(canonicalWeight * 0.92)));
+              setTargetWeight(
+                String(targetWeightDisplay(Math.round(canonicalWeight * 0.92), personal.units)),
+              );
               setGoalMode('standard');
               setOverweightGainConfirmed(false);
             },
@@ -413,13 +469,13 @@ export default function OnboardingScreen() {
     () => ({
       goalType,
       targetWeightKg:
-        goalType === 'maintain' ? canonicalWeight : Number(targetWeight) || canonicalWeight,
+        goalType === 'maintain' ? canonicalWeight : canonicalTargetWeightKg || canonicalWeight,
       activityLevel,
       targetDate: null,
       goalMode,
       bmi: bmi(canonicalWeight, canonicalHeight),
     }),
-    [goalType, targetWeight, activityLevel, canonicalWeight, goalMode, canonicalHeight],
+    [goalType, canonicalTargetWeightKg, activityLevel, canonicalWeight, goalMode, canonicalHeight],
   );
 
   const preferences: UserPreferences = useMemo(
@@ -437,25 +493,42 @@ export default function OnboardingScreen() {
 
   const budget: UserBudget = useMemo(
     () => ({
-      budgetPeriod,
+      budgetPeriod: 'weekly' as const,
       amount: Number(budgetAmount) || 0,
       currencyCode,
       countryCode: personal.countryCode,
       city: personal.city,
     }),
-    [budgetPeriod, budgetAmount, currencyCode, personal.countryCode, personal.city],
+    [budgetAmount, currencyCode, personal.countryCode, personal.city],
   );
 
   const targets = useMemo(() => calculateDailyTargets(profile, goal), [profile, goal]);
+
+  // Minimum weekly budget shown under the amount field, from current
+  // prices and the user's targets. Null when prices are unavailable.
+  const budgetCatalogue = useMemo(() => {
+    const catalogue = budgetFoods ?? getSeedFoods('PK', personal.city);
+    return catalogue.filter(food => isFoodAllowed(food, preferences));
+  }, [budgetFoods, personal.city, preferences]);
+  const budgetMinimum = useMemo(() => {
+    const { minimum, pricesUnavailable } = minimumWeeklyBudget({ foods: budgetCatalogue, targets });
+    return pricesUnavailable ? null : minimum;
+  }, [budgetCatalogue, targets]);
   const calorieInfo = useMemo(() => safeCalorieTarget({ profile, goal }), [profile, goal]);
 
   const finish = async () => {
     if (!session) {
+      Alert.alert(t('common.error'), t('errors.unknown'));
       return;
     }
     setSaving(true);
     try {
       await dispatch(saveProfileData({ userId: session.user.id, profile })).unwrap();
+      try {
+        await dispatch(addWeight({ userId: session.user.id, weightKg: profile.weightKg })).unwrap();
+      } catch {
+        // Seeding the first weight entry is best-effort; the first login backfills it instead.
+      }
       await dispatch(saveGoalData({ userId: session.user.id, goal })).unwrap();
       await dispatch(savePreferencesData({ userId: session.user.id, preferences })).unwrap();
       await dispatch(saveBudgetData({ userId: session.user.id, budget })).unwrap();
@@ -485,13 +558,44 @@ export default function OnboardingScreen() {
 
   const age = calculateAge(personal.dateOfBirth);
   const bmiValue = bmi(canonicalWeight, canonicalHeight);
-  const unsafeWeightLoss = isUnderweightBmi(bmiValue);
+  // Only force the goal away from weight loss when the measurements are
+  // actually valid and underweight. With a missing/invalid height the BMI
+  // is 0, which used to silently flip every new user to Maintain.
+  useEffect(() => {
+    if (step !== 3) {
+      return;
+    }
+    let cancelled = false;
+    fetchFoods(profile)
+      .then(foods => {
+        if (!cancelled) {
+          setBudgetFoods(foods);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBudgetFoods(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, profile]);
+
+  const measurementsValid =
+    Number.isFinite(canonicalHeight) &&
+    Number.isFinite(canonicalWeight) &&
+    canonicalHeight >= 120 &&
+    canonicalHeight <= 230 &&
+    canonicalWeight >= 30 &&
+    canonicalWeight <= 250;
+  const unsafeWeightLoss = measurementsValid && isUnderweightBmi(bmiValue);
   useEffect(() => {
     if (unsafeWeightLoss && goalType === 'loss') {
       setGoalType('maintain');
-      setTargetWeight(String(Math.round(canonicalWeight)));
+      setTargetWeight(String(targetWeightDisplay(Math.round(canonicalWeight), personal.units)));
     }
-  }, [unsafeWeightLoss, goalType, canonicalWeight]);
+  }, [unsafeWeightLoss, goalType, canonicalWeight, personal.units]);
 
   return (
     <Screen scroll keyboard>
@@ -740,11 +844,17 @@ export default function OnboardingScreen() {
                     setOverweightGainConfirmed(false);
                     setGoalMode('standard');
                     if (option.value === 'loss') {
-                      setTargetWeight(String(Math.round(canonicalWeight * 0.92)));
+                      setTargetWeight(
+                        String(targetWeightDisplay(Math.round(canonicalWeight * 0.92), personal.units)),
+                      );
                     } else if (option.value === 'gain') {
-                      setTargetWeight(String(Math.round(canonicalWeight * 1.08)));
+                      setTargetWeight(
+                        String(targetWeightDisplay(Math.round(canonicalWeight * 1.08), personal.units)),
+                      );
                     } else {
-                      setTargetWeight(String(Math.round(canonicalWeight)));
+                      setTargetWeight(
+                        String(targetWeightDisplay(Math.round(canonicalWeight), personal.units)),
+                      );
                     }
                   }}
                   style={[
@@ -792,7 +902,7 @@ export default function OnboardingScreen() {
             </View>
           ) : null}
           <Input
-            label={`${t('onboarding.targetWeight')} (kg)`}
+            label={`${t('onboarding.targetWeight')} (${targetWeightUnitLabel(personal.units)})`}
             keyboardType="decimal-pad"
             value={targetWeight}
             onChangeText={setTargetWeight}
@@ -858,23 +968,29 @@ export default function OnboardingScreen() {
         <View style={styles.section}>
           <Text style={[styles.title, { color: theme.colors.text }]}>{t('onboarding.budgetTitle')}</Text>
           <Text style={[styles.body, { color: theme.colors.textMuted }]}>{t('onboarding.budgetBody')}</Text>
-          <View style={styles.chipRow}>
-            {(['daily', 'monthly'] as const).map(period => (
-              <Chip
-                key={period}
-                label={t(`onboarding.${period}`)}
-                selected={budgetPeriod === period}
-                onPress={() => setBudgetPeriod(period)}
-              />
-            ))}
-          </View>
+          <Text style={[styles.fieldLabel, { color: theme.colors.textMuted }]}>
+            {t('onboarding.weekly')} · {currencyCode}
+          </Text>
           <Input
             label={`${t('onboarding.budgetAmount')} (${currencyCode})`}
             keyboardType="decimal-pad"
             value={budgetAmount}
-            onChangeText={setBudgetAmount}
-            error={errorText('amount')}
+            onChangeText={value => {
+              setBudgetAmount(value);
+              setBudgetMinimumMessage(null);
+              setErrors(current => {
+                const nextErrors = { ...current };
+                delete nextErrors.amount;
+                return nextErrors;
+              });
+            }}
+            error={budgetMinimumMessage ?? errorText('amount')}
           />
+          {budgetMinimum !== null ? (
+            <Text style={[styles.helper, { color: theme.colors.textMuted }]}>
+              {t('budget.belowMinimum', { amount: formatMoney(budgetMinimum, currencyCode) })}
+            </Text>
+          ) : null}
           <Card
             elevated
             style={StyleSheet.flatten([

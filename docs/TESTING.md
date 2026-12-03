@@ -28,7 +28,7 @@ Jest uses `@react-native/jest-preset` plus:
 | File | Coverage |
 | --- | --- |
 | `__tests__/nutrition.test.ts` | Age, BMR, safe calorie targets, minor handling, macros, quantity scaling, food-log rescaling, water |
-| `__tests__/budget.test.ts` | Daily budget conversion, food cost, stale price detection, validation, totals |
+| `__tests__/budget.test.ts` | Weekly budget (daily = weekly / 7), computed minimum weekly budget, food cost, stale price detection, validation, totals |
 | `__tests__/plan.test.ts` | Diet/allergy/dislike filtering, 7-day generation, low-budget scaling, replacement filters, grocery aggregation |
 | `__tests__/validation.test.ts` | Login, signup, reset, personal info, goal and budget schemas |
 | `__tests__/App.test.tsx` | Full app render in demo mode |

@@ -53,7 +53,7 @@ export async function loadUserContext(
   }
 
   const p = profileRes.data;
-  const countryCode = (p.country_code === 'IN' ? 'IN' : 'PK') as CountryCode;
+  const countryCode = 'PK' as CountryCode;
   const profile: Profile = {
     id: userId,
     fullName: String(p.full_name ?? ''),
@@ -62,7 +62,7 @@ export async function loadUserContext(
     heightCm: num(p.height_value, 170),
     weightKg: num(p.current_weight_value, 70),
     countryCode,
-    city: String(p.city ?? (countryCode === 'PK' ? 'Karachi' : 'Delhi')),
+    city: String(p.city ?? 'Lahore'),
     language: String(p.preferred_language ?? 'en'),
   };
 
@@ -89,10 +89,11 @@ export async function loadUserContext(
 
   const budgetRow = budgetRes.data;
   const budget: UserBudget = {
-    budgetPeriod: budgetRow?.budget_period === 'monthly' ? 'monthly' : 'daily',
+    // Weekly-only: the migration converts stored daily/monthly amounts to weekly.
+    budgetPeriod: 'weekly',
     amount: num(budgetRow?.amount, 0),
-    currencyCode: budgetRow?.currency_code === 'INR' ? 'INR' : countryCode === 'IN' ? 'INR' : 'PKR',
-    countryCode: (budgetRow?.country_code === 'IN' ? 'IN' : countryCode) as CountryCode,
+    currencyCode: 'PKR',
+    countryCode: 'PK' as CountryCode,
     city: String(budgetRow?.city ?? profile.city),
   };
 

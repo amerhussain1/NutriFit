@@ -93,6 +93,16 @@ export default function RootNavigator() {
         </Stack.Navigator>
       );
     }
+    // An admin signs in with email/password and goes straight to the
+    // Admin dashboard — never through onboarding or the main tabs.
+    if (data.isAdmin) {
+      return (
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="Admin" component={AdminScreen} />
+          <Stack.Screen name="Main" component={MainTabs} />
+        </Stack.Navigator>
+      );
+    }
     if (!data.profile) {
       return (
         <Stack.Navigator screenOptions={{ headerShown: false }}>

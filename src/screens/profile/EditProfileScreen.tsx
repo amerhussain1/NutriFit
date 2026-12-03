@@ -11,11 +11,12 @@ import SelectField from '../../components/forms/SelectField';
 import EmptyState from '../../components/common/EmptyState';
 import { CITIES, LANGUAGES, SEX_OPTIONS } from '../../constants/options';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
-import { saveProfileData } from '../../store/slices/dataSlice';
+import { reloadFoods, saveProfileData } from '../../store/slices/dataSlice';
 import { setLanguage, setUnits } from '../../store/slices/settingsSlice';
 import { personalInfoSchema } from '../../utils/validation';
 import { bmi, isUnderweightBmi } from '../../utils/nutrition';
 import { feetInchesToCm, kgToLb, lbToKg } from '../../utils/units';
+import { heightToFeetInches } from '../../utils/measurements';
 import { useAppTheme } from '../../theme';
 import type { CountryCode, Language, Sex, UnitSystem } from '../../types';
 import type { RootStackParamList } from '../../navigation/types';
@@ -35,13 +36,16 @@ export default function EditProfileScreen({ navigation }: Props) {
   const [dateOfBirth, setDateOfBirth] = useState(profile?.dateOfBirth ?? '1995-01-01');
   const [sex, setSex] = useState<Sex>(profile?.sex ?? 'other');
   const [countryCode, setCountryCode] = useState<CountryCode>(profile?.countryCode ?? 'PK');
-  const [city, setCity] = useState(profile?.city ?? 'Karachi');
+  const [city, setCity] = useState(profile?.city ?? 'Lahore');
   const [language, setLocalLanguage] = useState<Language>(profile?.language ?? 'en');
   const [units, setLocalUnits] = useState<UnitSystem>(profile?.units ?? 'metric');
   const [heightCm, setHeightCm] = useState(String(profile?.heightCm ?? 170));
   const [weightKg, setWeightKg] = useState(String(profile?.weightKg ?? 70));
-  const [heightFeet, setHeightFeet] = useState('5');
-  const [heightInches, setHeightInches] = useState('7');
+  // These used to be hardcoded to 5' 7" whatever the profile height was,
+  // so opening Edit Profile in imperial mode showed the wrong height.
+  const initialHeightParts = heightToFeetInches(profile?.heightCm ?? 170);
+  const [heightFeet, setHeightFeet] = useState(String(initialHeightParts.feet));
+  const [heightInches, setHeightInches] = useState(String(initialHeightParts.inches));
   const [weightLb, setWeightLb] = useState(String(kgToLb(profile?.weightKg ?? 70)));
 
   if (!profile) {
@@ -59,8 +63,7 @@ export default function EditProfileScreen({ navigation }: Props) {
     }
     if (next === 'imperial') {
       const cm = Number(heightCm) || 170;
-      const feet = Math.floor(cm / 2.54 / 12);
-      const inches = Math.round((cm / 2.54 - feet * 12) * 10) / 10;
+      const { feet, inches } = heightToFeetInches(cm);
       setHeightFeet(String(feet));
       setHeightInches(String(inches));
       setWeightLb(String(kgToLb(Number(weightKg) || 70)));
@@ -127,6 +130,11 @@ export default function EditProfileScreen({ navigation }: Props) {
       ).unwrap();
       dispatch(setUnits(units));
       dispatch(setLanguage(language));
+      // A city change must reload prices for the new city; the old
+      // city's prices must never be used for a new plan.
+      await dispatch(
+        reloadFoods({ userId, profile: { ...profile, countryCode, city, language, units } as typeof profile }),
+      );
       Alert.alert(t('common.save'));
       navigation.goBack();
     } catch {
@@ -181,7 +189,6 @@ export default function EditProfileScreen({ navigation }: Props) {
         value={countryCode}
         options={[
           { value: 'PK', label: 'Pakistan' },
-          { value: 'IN', label: 'India' },
         ]}
         onChange={value => {
           const next = value as CountryCode;

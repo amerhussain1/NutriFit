@@ -46,7 +46,29 @@ export function pricePerKgFrom(price: Row | undefined): number {
   if (unit === 'kg' || unit === 'l') {
     return amount / quantity;
   }
+  // One dozen eggs is ~600 g (12 x 50 g).
+  if (unit === 'dozen') {
+    return (amount / quantity) * (1000 / 600);
+  }
   return (amount / quantity) * 1000;
+}
+
+// Pakistan city factors (see src/utils/budget.ts). Lahore is the source of
+// truth; a city with no price row of its own is derived from Lahore.
+const PAKISTAN_CITY_FACTORS: Record<string, number> = {
+  Karachi: 1.08,
+  Lahore: 1.05,
+  Islamabad: 1.12,
+  Rawalpindi: 1.04,
+  Faisalabad: 0.98,
+  Multan: 0.96,
+  Peshawar: 0.97,
+  Quetta: 1.02,
+};
+
+export function priceForCity(lahorePrice: number, city: string): number {
+  const factor = PAKISTAN_CITY_FACTORS[city] ?? PAKISTAN_CITY_FACTORS['Lahore']!;
+  return Math.round(lahorePrice * (factor / PAKISTAN_CITY_FACTORS['Lahore']!) * 100) / 100;
 }
 
 export function mapFoodRow(
@@ -55,15 +77,14 @@ export function mapFoodRow(
   city: string,
 ): FoodItem {
   const prices = Array.isArray(row.food_prices) ? (row.food_prices as Row[]) : [];
+  const pkPrices = prices.filter(price => String(price.country_code) === 'PK');
   const wantedCity = city.toLowerCase();
+  // City row first, else the Lahore row (derived below), else any PK row.
+  // Legacy IN rows are never used.
   const matched =
-    prices.find(
-      price =>
-        String(price.city ?? '').toLowerCase() === wantedCity &&
-        String(price.country_code) === countryCode,
-    ) ??
-    prices.find(price => String(price.country_code) === countryCode) ??
-    prices[0];
+    pkPrices.find(price => String(price.city ?? '').toLowerCase() === wantedCity) ??
+    pkPrices.find(price => String(price.city ?? '').toLowerCase() === 'lahore') ??
+    pkPrices[0];
 
   const servings = Array.isArray(row.food_servings) ? (row.food_servings as Row[]) : [];
   const serving = servings[0];
@@ -86,8 +107,12 @@ export function mapFoodRow(
     fiberPer100g: row.fiber_per_100g == null ? null : num(row.fiber_per_100g),
     servingName: String(serving?.serving_name ?? '100g'),
     servingGrams: num(serving?.grams, 100) || 100,
-    pricePerKg: Math.round(pricePerKgFrom(matched) * 100) / 100,
-    currencyCode: (String(matched?.currency_code ?? '') === 'INR' ? 'INR' : 'PKR'),
+    pricePerKg: Math.round(
+      (matched && String(matched.city ?? '').toLowerCase() === 'lahore' && wantedCity !== 'lahore'
+        ? priceForCity(pricePerKgFrom(matched), city)
+        : pricePerKgFrom(matched)) * 100,
+    ) / 100,
+    currencyCode: 'PKR',
     priceSource: String(matched?.price_source ?? 'Local price unavailable'),
     priceObservedAt: String(matched?.observed_at ?? new Date(0).toISOString()),
     priceValidUntil: matched?.valid_until == null ? null : String(matched.valid_until),

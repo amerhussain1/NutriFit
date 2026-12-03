@@ -29,8 +29,10 @@ const cityFactors = new Function(
   `return ${extractLiteral('const cityFactors: Record<string, number> = {', '\n};')}`,
 )();
 
+// Pakistan only. Lahore is the source of truth: pkrKg in foodSeed.ts is the
+// Lahore price, and every other city's price is derived from it.
 const PK_CITIES = ['Karachi', 'Lahore', 'Islamabad', 'Rawalpindi', 'Faisalabad', 'Multan', 'Peshawar', 'Quetta'];
-const IN_CITIES = ['Delhi', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Chennai', 'Kolkata', 'Pune', 'Ahmedabad'];
+const LAHORE_FACTOR = 1.05;
 
 const quote = value => `'${String(value).replace(/'/g, "''")}'`;
 const textArray = values => `array[${values.map(quote).join(', ')}]::text[]`;
@@ -45,7 +47,7 @@ for (const food of foods) {
   itemLines.push(
     `  (${quote(food.id)}, ${quote(food.nameEn)}, ${nullable(food.nameUr)}, ${nullable(
       food.nameRomanUr,
-    )}, ${nullable(food.nameHi ?? null)}, ${textArray(['PK', 'IN'])}, ${quote(food.category)}, ${textArray(
+    )}, ${nullable(food.nameHi ?? null)}, ${textArray(['PK'])}, ${quote(food.category)}, ${textArray(
       food.tags,
     )}, ${textArray(food.allergens)}, ${textArray(food.meals)}, ${round(food.kcal)}, ${round(
       food.protein,
@@ -59,17 +61,11 @@ for (const food of foods) {
   );
 
   for (const city of PK_CITIES) {
+    // Derived from Lahore: lahorePrice * (factor[city] / factor[Lahore]).
     priceLines.push(
       `  (${quote(food.id)}, 'PK', ${quote(city)}, ${round(
-        food.pkrKg * (cityFactors[city] ?? 1),
+        food.pkrKg * ((cityFactors[city] ?? LAHORE_FACTOR) / LAHORE_FACTOR),
       )}, 'PKR')`,
-    );
-  }
-  for (const city of IN_CITIES) {
-    priceLines.push(
-      `  (${quote(food.id)}, 'IN', ${quote(city)}, ${round(
-        food.inrKg * (cityFactors[city] ?? 1),
-      )}, 'INR')`,
     );
   }
 }

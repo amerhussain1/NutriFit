@@ -2,7 +2,8 @@ import { errorResponse, handleOptions, HttpError, jsonResponse, readJson } from 
 import { createUserClient, requireUser } from '../_shared/supabase.ts';
 import { loadUserContext } from '../_shared/context.ts';
 import { fetchFoods } from '../_shared/foods.ts';
-import { foodCost, isPriceStale, nutritionForQuantity } from '../_shared/nutrition.ts';
+import { isPriceStale, nutritionForQuantity } from '../_shared/nutrition.ts';
+import { dishCost } from '../_shared/recipes.ts';
 import { eligibleFoods, replacementCandidates } from '../_shared/planner.ts';
 import { loadPlanItemContext } from '../_shared/persist.ts';
 import type { FoodItem, PlanItemDraft, ReplacementReason } from '../_shared/types.ts';
@@ -22,7 +23,7 @@ interface Body {
   reason?: string;
 }
 
-function alternativeFor(food: FoodItem, portionGrams: number) {
+function alternativeFor(food: FoodItem, portionGrams: number, foods: FoodItem[]) {
   const nutrition = nutritionForQuantity(food, portionGrams);
   return {
     foodId: food.id,
@@ -46,7 +47,7 @@ function alternativeFor(food: FoodItem, portionGrams: number) {
     priceValidUntil: food.priceValidUntil,
     priceStale: isPriceStale(food),
     portionGrams,
-    estimatedCost: foodCost(food, portionGrams),
+    estimatedCost: dishCost(food, portionGrams, foods).cost,
     nutrition,
   };
 }
@@ -108,7 +109,7 @@ Deno.serve(async req => {
         protein: Math.round(base.proteinPer100g * 10) / 10,
         carbs: Math.round(base.carbsPer100g * 10) / 10,
         fat: Math.round(base.fatPer100g * 10) / 10,
-        estimatedCost: foodCost(base, 100),
+        estimatedCost: dishCost(base, 100, allowed).cost,
         preparationInstructions: base.instructions,
         completionStatus: false,
       };
@@ -122,12 +123,12 @@ Deno.serve(async req => {
         return b.proteinPer100g - a.proteinPer100g;
       }
       if (reason === 'cheaper') {
-        return foodCost(a, portionGrams) - foodCost(b, portionGrams);
+        return dishCost(a, portionGrams, allowed).cost - dishCost(b, portionGrams, allowed).cost;
       }
       return a.nameEn.localeCompare(b.nameEn);
     });
 
-    const alternatives = sorted.slice(0, 10).map(food => alternativeFor(food, portionGrams));
+    const alternatives = sorted.slice(0, 10).map(food => alternativeFor(food, portionGrams, allowed));
 
     return jsonResponse({
       reason,

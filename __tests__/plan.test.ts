@@ -7,7 +7,7 @@ import {
   replacementCandidates,
 } from '../src/utils/plan';
 import { calculateDailyTargets } from '../src/utils/nutrition';
-import { foodCost } from '../src/utils/budget';
+import { dishCost } from '../src/constants/recipes';
 import type {
   PlanGenerationInput,
   Profile,
@@ -48,7 +48,7 @@ const preferences: UserPreferences = {
 };
 
 const budget: UserBudget = {
-  budgetPeriod: 'daily',
+  budgetPeriod: 'weekly',
   amount: 5000,
   currencyCode: 'PKR',
   countryCode: 'PK',
@@ -123,7 +123,7 @@ describe('local plan generation', () => {
     expect(usedIds.has('boiled-egg')).toBe(false);
   });
 
-  it('scales portions down for a lower daily budget', () => {
+  it('scales portions down for a lower weekly budget', () => {
     const baseline = generateLocalPlan(input);
     const plan = generateLocalPlan({
       ...input,
@@ -133,6 +133,17 @@ describe('local plan generation', () => {
     plan.days.forEach((day, index) => {
       expect(day.estimatedCost).toBeLessThanOrEqual(baseline.days[index].estimatedCost);
     });
+  });
+
+  it('fails loudly instead of planning with forbidden foods when nothing is allowed', () => {
+    expect(() => generateLocalPlan({ ...input, foods: [] })).toThrow(/No foods match/);
+    expect(() =>
+      generateLocalPlan({
+        ...input,
+        preferences: { ...preferences, dietType: 'vegan', allergies: ['wheat', 'dairy', 'nut', 'egg', 'soy', 'fish', 'gluten'] },
+        foods: foods.filter(f => f.id === 'chicken-curry'),
+      }),
+    ).toThrow(/No foods match/);
   });
 });
 
@@ -148,7 +159,7 @@ describe('meal replacement', () => {
     });
     expect(candidates.length).toBeGreaterThan(0);
     for (const candidate of candidates) {
-      expect(foodCost(candidate, item.quantityGrams)).toBeLessThan(item.estimatedCost);
+      expect(dishCost(candidate, item.quantityGrams, foods).cost).toBeLessThan(item.estimatedCost);
       expect(candidate.id).not.toBe(item.foodItemId);
     }
   });
@@ -167,6 +178,24 @@ describe('meal replacement', () => {
       expect(candidate.proteinPer100g).toBeGreaterThan(currentPer100);
     }
   });
+
+  it('never offers an allergen as a replacement when preferences are passed', () => {
+    const plan = generateLocalPlan(input);
+    const item = plan.days[1].items[0];
+    const candidates = replacementCandidates({
+      planItem: item,
+      reason: 'cheaper',
+      foods,
+      currencyCode: 'PKR',
+      preferences: { ...preferences, allergies: ['egg'] },
+    });
+    const ids = new Set(candidates.map(c => c.id));
+    expect(ids.has('egg-omelette')).toBe(false);
+    expect(ids.has('boiled-egg')).toBe(false);
+    for (const candidate of candidates) {
+      expect(isFoodAllowed(candidate, { ...preferences, allergies: ['egg'] })).toBe(true);
+    }
+  });
 });
 
 describe('grocery list', () => {
@@ -174,11 +203,52 @@ describe('grocery list', () => {
     const plan = generateLocalPlan(input);
     const list = buildGroceryList(plan, foods, 'PKR');
     expect(list.items.length).toBeGreaterThan(0);
-    const ids = new Set(list.items.map(item => item.foodItemId));
-    expect(ids.size).toBe(list.items.length);
+    // One ingredient can appear under several dishes, so uniqueness is
+    // by (food, parent dish), not by food alone.
+    const keys = new Set(list.items.map(item => `${item.foodItemId}|${item.parentDishId ?? ''}`));
+    expect(keys.size).toBe(list.items.length);
     for (const item of list.items) {
       expect(item.quantityGrams).toBeGreaterThan(0);
       expect(item.estimatedCost).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('skips custom meals instead of merging them into one wrong item', () => {
+    const plan = generateLocalPlan(input);
+    plan.days[0].items.push(
+      {
+        id: 'custom-1',
+        foodItemId: '',
+        foodName: 'Homemade biryani',
+        mealType: 'lunch',
+        quantityGrams: 250,
+        servingDescription: 'Custom meal',
+        calories: 300,
+        protein: 12,
+        carbs: 35,
+        fat: 12,
+        estimatedCost: 0,
+        preparationInstructions: 'Custom meal added by user.',
+        completionStatus: false,
+      },
+      {
+        id: 'custom-2',
+        foodItemId: '',
+        foodName: 'Leftover pizza',
+        mealType: 'dinner',
+        quantityGrams: 200,
+        servingDescription: 'Custom meal',
+        calories: 300,
+        protein: 12,
+        carbs: 35,
+        fat: 12,
+        estimatedCost: 0,
+        preparationInstructions: 'Custom meal added by user.',
+        completionStatus: false,
+      },
+    );
+    const list = buildGroceryList(plan, foods, 'PKR');
+    expect(list.items.some(item => item.foodItemId === '')).toBe(false);
+    expect(list.items.some(item => item.name === 'Leftover pizza')).toBe(false);
   });
 });

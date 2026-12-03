@@ -13,14 +13,17 @@ import MealCard from '../../components/cards/MealCard';
 import StatTile from '../../components/common/StatTile';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import {
+  addFoodLog,
   createPlan,
+  loadUserData,
   markMealCompleted,
+  removeFoodLog,
   setFoods,
   toggleFavorite,
 } from '../../store/slices/dataSlice';
-import { fetchFoods } from '../../services/data/api';
+import { adjustTodayPlan, fetchFoods } from '../../services/data/api';
 import { calculateDailyTargets, bmi, isUnderweightBmi } from '../../utils/nutrition';
-import { formatMoney, formatShortDate, toDateKey } from '../../utils/format';
+import { formatMoney, formatShortDate, isSameDay, toDateKey } from '../../utils/format';
 import { isPriceStale } from '../../utils/budget';
 import { useAppTheme } from '../../theme';
 import type { MainTabNavigation } from '../../navigation/types';
@@ -37,6 +40,7 @@ export default function PlanScreen() {
     budget,
     plan,
     foods,
+    foodLogs,
     favorites,
     demo,
     busy,
@@ -58,7 +62,7 @@ export default function PlanScreen() {
     return plan.days.find(day => day.id === selectedDayId) ?? plan.days.find(day => day.planDate === toDateKey()) ?? plan.days[0] ?? null;
   }, [plan, selectedDayId]);
 
-  const dailyBudget = budget ? (budget.budgetPeriod === 'monthly' ? budget.amount / 30 : budget.amount) : 0;
+  const dailyBudget = budget ? Math.max(0, budget.amount) / 7 : 0;
   const weeklyCost = plan ? plan.days.reduce((sum, day) => sum + day.estimatedCost, 0) : 0;
   const budgetWarning = selectedDay ? selectedDay.estimatedCost > dailyBudget && dailyBudget > 0 : false;
   const stalePrice = useMemo(() => {
@@ -94,11 +98,61 @@ export default function PlanScreen() {
     }
   };
 
-  const toggleMeal = (itemId: string, completed: boolean) => {
-    if (!plan) {
+  // Completing a meal here used to only flip the tick: unlike Home, it
+  // never added the meal to today's food log and never re-balanced the
+  // rest of the day, so calories eaten from this tab were not counted.
+  // This mirrors HomeScreen's toggleMeal exactly.
+  const toggleMeal = async (itemId: string, completed: boolean) => {
+    if (!plan || !selectedDay) {
       return;
     }
-    dispatch(markMealCompleted({ userId, plan, itemId, completed }));
+    const item = selectedDay.items.find(entry => entry.id === itemId);
+    if (!item) {
+      return;
+    }
+    await dispatch(markMealCompleted({ userId, plan, itemId, completed }));
+    try {
+      if (completed) {
+        const alreadyLogged = foodLogs.some(
+          entry =>
+            isSameDay(entry.consumedAt, new Date()) &&
+            entry.foodName === item.foodName &&
+            entry.mealType === item.mealType &&
+            entry.calories === item.calories,
+        );
+        if (!alreadyLogged) {
+          await dispatch(
+            addFoodLog({
+              userId,
+              log: {
+                foodItemId: item.foodItemId,
+                foodName: item.foodName,
+                consumedAt: new Date().toISOString(),
+                mealType: item.mealType,
+                quantityGrams: item.quantityGrams,
+                calories: item.calories,
+                protein: item.protein,
+                carbs: item.carbs,
+                fat: item.fat,
+              },
+            }),
+          ).unwrap();
+        }
+      } else {
+        const matching = foodLogs.filter(
+          entry => entry.foodName === item.foodName && entry.mealType === item.mealType && entry.calories === item.calories,
+        );
+        const log = matching[matching.length - 1];
+        if (log) {
+          await dispatch(removeFoodLog({ userId, id: log.id })).unwrap();
+        }
+      }
+      await adjustTodayPlan(userId, plan, itemId, completed);
+      await dispatch(loadUserData(userId)).unwrap();
+    } catch {
+      // The tick itself already saved; log/rebalance failures surface
+      // through the store on the next load.
+    }
   };
 
   if (!plan) {
@@ -144,7 +198,7 @@ export default function PlanScreen() {
       <View style={styles.statsRow}>
         <StatTile
           icon="wallet-outline"
-          label={t('plan.totalCost')}
+          label={t('plan.ingredientCost')}
           value={formatMoney(weeklyCost, plan.currencyCode)}
           hint={t('common.estimated')}
           color={theme.colors.accent}
@@ -209,7 +263,7 @@ export default function PlanScreen() {
                 {formatShortDate(selectedDay.planDate)}
               </Text>
               <Text style={[styles.dayMeta, { color: theme.colors.textMuted }]}>
-                {selectedDay.targetCalories} kcal · {formatMoney(selectedDay.estimatedCost, selectedDay.currencyCode)}
+                {selectedDay.targetCalories} kcal · {t('plan.ingredientCost')}: {formatMoney(selectedDay.estimatedCost, selectedDay.currencyCode)}
               </Text>
             </View>
             <View
@@ -235,7 +289,6 @@ export default function PlanScreen() {
             <MealCard
               key={item.id}
               item={item}
-              currencyCode={selectedDay.currencyCode}
               favorite={favorites.some(f => f.mealPlanItemId === item.id)}
               onPress={() => navigation.navigate('MealDetail', { dayId: selectedDay.id, itemId: item.id })}
               onToggleComplete={() => toggleMeal(item.id, !item.completionStatus)}

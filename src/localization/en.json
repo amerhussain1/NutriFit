@@ -1,5 +1,8 @@
 {
-  "app": { "name": "NutriFit", "tagline": "Smart eating. Local food. Real budgets." },
+  "app": {
+    "name": "NutriFit",
+    "tagline": "Smart eating. Local food. Real budgets."
+  },
   "common": {
     "continue": "Continue",
     "back": "Back",
@@ -35,9 +38,16 @@
     "years": "years",
     "today": "Today",
     "week": "Week",
-    "month": "Month"
+    "month": "Month",
+    "perWeek": "per week"
   },
-  "tabs": { "home": "Home", "plan": "Plan", "food": "Food", "progress": "Progress", "profile": "Profile" },
+  "tabs": {
+    "home": "Home",
+    "plan": "Plan",
+    "food": "Food",
+    "progress": "Progress",
+    "profile": "Profile"
+  },
   "auth": {
     "welcomeTitle": "Eat well without overspending",
     "welcomeBody": "Desi meal plans built around your body, your city and your food budget.",
@@ -110,9 +120,14 @@
     "proteinTarget": "Protein target",
     "waterTarget": "Water target",
     "finish": "Build my plan",
-    "disclaimer": "NutriFit does not replace a doctor or dietitian. Consult a professional for medical conditions, pregnancy, eating disorder history or if you are under 18."
+    "disclaimer": "NutriFit does not replace a doctor or dietitian. Consult a professional for medical conditions, pregnancy, eating disorder history or if you are under 18.",
+    "weekly": "Weekly"
   },
-  "goal": { "loss": "Weight loss", "gain": "Weight gain", "maintain": "Maintain" },
+  "goal": {
+    "loss": "Weight loss",
+    "gain": "Weight gain",
+    "maintain": "Maintain"
+  },
   "activity": {
     "sedentary": "Sedentary",
     "light": "Lightly active",
@@ -120,10 +135,28 @@
     "active": "Active",
     "veryActive": "Very active"
   },
-  "diet": { "all": "All", "vegetarian": "Vegetarian", "nonVegetarian": "Non-vegetarian", "eggetarian": "Eggetarian", "vegan": "Vegan" },
-  "sex": { "male": "Male", "female": "Female", "other": "Prefer not to say" },
-  "units": { "metric": "Metric", "imperial": "Imperial" },
-  "meal": { "breakfast": "Breakfast", "lunch": "Lunch", "dinner": "Dinner", "snack": "Snack" },
+  "diet": {
+    "all": "All",
+    "vegetarian": "Vegetarian",
+    "nonVegetarian": "Non-vegetarian",
+    "eggetarian": "Eggetarian",
+    "vegan": "Vegan"
+  },
+  "sex": {
+    "male": "Male",
+    "female": "Female",
+    "other": "Prefer not to say"
+  },
+  "units": {
+    "metric": "Metric",
+    "imperial": "Imperial"
+  },
+  "meal": {
+    "breakfast": "Breakfast",
+    "lunch": "Lunch",
+    "dinner": "Dinner",
+    "snack": "Snack"
+  },
   "home": {
     "greeting": "Hi, {{name}}",
     "subtitle": "Let's make healthy and budget-friendly choices today.",
@@ -168,7 +201,8 @@
     "priceStale": "Some prices are old estimates. Verify locally.",
     "budgetWarning": "This plan may not fully fit your budget. Costs are estimates.",
     "day": "Day {{number}}",
-    "alternatives": "Alternatives"
+    "alternatives": "Alternatives",
+    "ingredientCost": "Ingredient cost"
   },
   "replace": {
     "title": "Replace this meal",
@@ -203,7 +237,8 @@
     "noLogs": "No food logged today.",
     "editLog": "Edit food log",
     "deleteLog": "Delete food log",
-    "deleteLogBody": "Remove this entry from today's totals?"
+    "deleteLogBody": "Remove this entry from today's totals?",
+    "priceFromIngredients": "Cost comes from its ingredients"
   },
   "budget": {
     "title": "Budget",
@@ -220,12 +255,14 @@
     "affordableSwaps": "Affordable swaps",
     "staleWarning": "Some local prices are missing or stale. Estimates may be inaccurate.",
     "noPrices": "No verified local prices for this city yet.",
-    "noBudgetBody": "Set a daily or monthly food budget to see cost guidance.",
-    "overBudget": "The plan costs more than your daily budget",
-    "withinBudget": "The plan fits your daily budget",
+    "noBudgetBody": "Set a weekly food budget to see cost guidance.",
+    "overBudget": "The plan costs more than your weekly budget",
+    "withinBudget": "The plan fits your weekly budget",
     "edit": "Edit budget",
     "priceNote": "Costs use stored price estimates, not live market prices.",
-    "setBudget": "Set budget"
+    "setBudget": "Set budget",
+    "belowMinimum": "Minimum weekly budget is {{amount}} for your plan. Enter at least that amount.",
+    "pricesUnavailable": "Prices are unavailable, so the minimum budget cannot be checked. Try again later."
   },
   "grocery": {
     "title": "Grocery list",
@@ -234,7 +271,13 @@
     "emptyBody": "Generate a meal plan first, then build your shopping list.",
     "purchased": "Purchased",
     "pending": "Pending",
-    "estimate": "Estimated total"
+    "estimate": "Estimated total",
+    "remaining": "Remaining",
+    "purchasedAmount": "Purchased",
+    "dish": "Dish",
+    "ingredients": "Ingredients",
+    "priceUnavailable": "Price unavailable",
+    "ingredientsTotal": "Ingredients: {{amount}}"
   },
   "progress": {
     "title": "Progress",
@@ -280,13 +323,25 @@
     "admin": "Data management",
     "about": "About NutriFit"
   },
-  "favorites": { "title": "Favorites", "empty": "No favorites yet", "emptyBody": "Save meals you enjoy to find them faster." },
+  "favorites": {
+    "title": "Favorites",
+    "empty": "No favorites yet",
+    "emptyBody": "Save meals you enjoy to find them faster."
+  },
   "admin": {
     "title": "Data management",
     "notAuthorized": "You do not have administrator access.",
     "foods": "Food records",
     "prices": "Price records",
-    "note": "Admin actions are enforced by backend authorization."
+    "note": "Admin actions are enforced by backend authorization.",
+    "lahorePrices": "Lahore prices — other cities are calculated from Lahore",
+    "priceEditor": "Edit Lahore prices",
+    "editPrice": "Edit price (Rs / kg)",
+    "savePrice": "Save price",
+    "priceSaved": "Price saved.",
+    "averagePrice": "Pakistan average",
+    "openApp": "Open main app",
+    "search": "Search foods"
   },
   "errors": {
     "required": "This field is required",
